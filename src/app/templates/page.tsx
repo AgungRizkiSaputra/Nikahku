@@ -20,6 +20,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AuthModal from '@/components/auth/AuthModal';
 
+export const dynamic = 'force-dynamic';
+
 export default function TemplatesPage() {
   const router = useRouter();
   const { role } = useAuth();
@@ -69,7 +71,7 @@ export default function TemplatesPage() {
       setAuthModalOpen(true);
       return;
     }
-    router.push(`/dashboard/invitations/create?templateId=${template.id}`);
+    router.push(`/checkout?templateId=${template.id}`);
   };
 
   return (
@@ -204,6 +206,12 @@ export default function TemplatesPage() {
                       <h2 className="text-xl font-serif font-bold text-[#181B19] mb-1">
                         {template.name}
                       </h2>
+
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded bg-[#947141]/10 text-[#947141] text-xs font-bold">
+                          Rp {template.price.toLocaleString('id-ID')}
+                        </span>
+                      </div>
 
                       <p className="text-xs text-stone-600 leading-relaxed line-clamp-2">
                         {template.description}

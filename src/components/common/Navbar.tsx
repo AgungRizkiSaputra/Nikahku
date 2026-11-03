@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
+import { storageAdapter } from '@/lib/storage/storage-adapter';
 import {
   Heart,
   LayoutGrid,
@@ -22,6 +23,32 @@ export default function Navbar() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [hasInvitation, setHasInvitation] = useState(false);
+
+  useEffect(() => {
+    async function checkInvitation() {
+      if (user && role === 'customer') {
+        try {
+          const invitations = await storageAdapter.getInvitations(user.id, 'customer');
+          setHasInvitation(invitations.length > 0);
+        } catch {
+          setHasInvitation(false);
+        }
+      } else {
+        setHasInvitation(false);
+      }
+    }
+    checkInvitation();
+
+    const handleInvChange = () => {
+      checkInvitation();
+    };
+
+    window.addEventListener('invitation-changed', handleInvChange);
+    return () => {
+      window.removeEventListener('invitation-changed', handleInvChange);
+    };
+  }, [user, role]);
 
   const openAuth = (mode: 'login' | 'register') => {
     setAuthModalMode(mode);
@@ -136,13 +163,15 @@ export default function Navbar() {
                 >
                   Dashboard Saya
                 </Link>
-                <Link
-                  href="/dashboard/invitations/create"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded bg-[#947141] text-white text-xs font-semibold hover:bg-[#7D5E34]"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Buat Undangan</span>
-                </Link>
+                {!hasInvitation && (
+                  <Link
+                    href="/templates"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded bg-[#947141] text-white text-xs font-semibold hover:bg-[#7D5E34]"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Buat Undangan</span>
+                  </Link>
+                )}
                 <div className="relative">
                   <button
                     onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
@@ -256,13 +285,15 @@ export default function Navbar() {
                   >
                     Dashboard Saya
                   </Link>
-                  <Link
-                    href="/dashboard/invitations/create"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="w-full py-2.5 px-4 rounded bg-[#947141] text-white text-center text-xs font-semibold"
-                  >
-                    Buat Undangan Baru
-                  </Link>
+                  {!hasInvitation && (
+                    <Link
+                      href="/templates"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full py-2.5 px-4 rounded bg-[#947141] text-white text-center text-xs font-semibold"
+                    >
+                      Buat Undangan Baru
+                    </Link>
+                  )}
                 </>
               ) : (
                 <div className="grid grid-cols-2 gap-2">

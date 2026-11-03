@@ -9,7 +9,8 @@ import { useSearchParams } from 'next/navigation';
 function CreateFormContent() {
   const searchParams = useSearchParams();
   const templateId = searchParams.get('templateId') || undefined;
-  return <InvitationEditorForm initialTemplateId={templateId} isEdit={false} />;
+  const paymentId = searchParams.get('paymentId') || undefined;
+  return <InvitationEditorForm initialTemplateId={templateId} initialPaymentId={paymentId} isEdit={false} />;
 }
 
 export default function CreateInvitationPage() {

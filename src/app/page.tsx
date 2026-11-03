@@ -249,9 +249,14 @@ export default function LandingPage() {
 
                 <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
                   <div>
-                    <span className="text-[10px] text-[#947141] font-semibold block mb-1">
-                      Tipografi: {tpl.theme_config.fontHeading}
-                    </span>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] text-[#947141] font-semibold">
+                        Tipografi: {tpl.theme_config.fontHeading}
+                      </span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#947141]/10 text-[#947141] text-[11px] font-bold">
+                        Rp {tpl.price.toLocaleString('id-ID')}
+                      </span>
+                    </div>
                     <h3 className="font-serif font-bold text-xl text-[#181B19] mb-1">
                       {tpl.name}
                     </h3>

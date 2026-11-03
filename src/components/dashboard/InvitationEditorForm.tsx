@@ -28,12 +28,14 @@ import Link from 'next/link';
 interface EditorProps {
   initialInvitation?: Invitation;
   initialTemplateId?: string;
+  initialPaymentId?: string;
   isEdit?: boolean;
 }
 
 export default function InvitationEditorForm({
   initialInvitation,
   initialTemplateId,
+  initialPaymentId,
   isEdit = false,
 }: EditorProps) {
   const router = useRouter();
@@ -63,7 +65,7 @@ export default function InvitationEditorForm({
   const [groomMother, setGroomMother] = useState(initialInvitation?.content?.groom_mother || '');
   const [groomPhoto, setGroomPhoto] = useState(
     initialInvitation?.content?.groom_photo ||
-      'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=800&auto=format&fit=crop&q=80'
+    'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=800&auto=format&fit=crop&q=80'
   );
   const [groomInstagram, setGroomInstagram] = useState(initialInvitation?.content?.groom_instagram || '');
 
@@ -74,19 +76,19 @@ export default function InvitationEditorForm({
   const [brideMother, setBrideMother] = useState(initialInvitation?.content?.bride_mother || '');
   const [bridePhoto, setBridePhoto] = useState(
     initialInvitation?.content?.bride_photo ||
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'
   );
   const [brideInstagram, setBrideInstagram] = useState(initialInvitation?.content?.bride_instagram || '');
 
   // Quotes
   const [quote, setQuote] = useState(
     initialInvitation?.content?.quote ||
-      'Dan di antara tanda-tanda kebesaran-Nya ialah Dia menciptakan pasangan-pasangan untukmu dari jenismu sendiri...'
+    'Dan di antara tanda-tanda kebesaran-Nya ialah Dia menciptakan pasangan-pasangan untukmu dari jenismu sendiri...'
   );
   const [quoteSource, setQuoteSource] = useState(initialInvitation?.content?.quote_source || 'QS. Ar-Rum: 21');
   const [musicUrl, setMusicUrl] = useState(
     initialInvitation?.content?.music_url ||
-      'https://cdn.pixabay.com/download/audio/2022/05/16/audio_c89b2db975.mp3'
+    'https://cdn.pixabay.com/download/audio/2022/05/16/audio_c89b2db975.mp3'
   );
 
   // Events List
@@ -242,6 +244,9 @@ export default function InvitationEditorForm({
 
     const targetStatus = publishImmediate ? 'published' : status;
 
+    const selectedTemplate = templates.find((t) => t.id === templateId);
+    const layout = selectedTemplate?.theme_config?.layout || 'editorial';
+
     const payloadContent = {
       groom_name: groomName || 'Mempelai Pria',
       groom_nickname: groomNickname || 'Pria',
@@ -257,8 +262,22 @@ export default function InvitationEditorForm({
       bride_instagram: brideInstagram,
       quote,
       quote_source: quoteSource,
-      primary_color: '#8B5E3C',
-      font_family: 'Playfair Display',
+      primary_color:
+        selectedTemplate?.theme_config?.primaryColor ||
+        (layout === 'royal'
+          ? '#CFA858'
+          : layout === 'botanical'
+            ? '#3E5C46'
+            : layout === 'celestial'
+              ? '#E6C687'
+              : '#947141'),
+      font_family:
+        selectedTemplate?.theme_config?.fontHeading ||
+        (layout === 'royal'
+          ? 'Cinzel'
+          : layout === 'botanical'
+            ? 'Cormorant Garamond'
+            : 'Playfair Display'),
       music_url: musicUrl,
       events,
       love_stories: loveStories,
@@ -276,14 +295,22 @@ export default function InvitationEditorForm({
           content: payloadContent,
         });
       } else {
-        await storageAdapter.createInvitation({
+        const newInv = await storageAdapter.createInvitation({
           userId: user?.id || 'usr-customer-1',
           templateId,
           title,
           slug,
           eventDate,
           content: payloadContent,
+          paymentId: initialPaymentId,
         });
+
+        if (initialPaymentId) {
+          await storageAdapter.updatePayment(initialPaymentId, {
+            invitation_id: newInv.id,
+            status: 'settled',
+          });
+        }
       }
 
       setSaveSuccess(true);
@@ -372,11 +399,10 @@ export default function InvitationEditorForm({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                  activeTab === tab.id
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${activeTab === tab.id
                     ? 'bg-white text-stone-900 shadow-sm border border-stone-200'
                     : 'text-stone-500 hover:text-stone-800'
-                }`}
+                  }`}
               >
                 {tab.icon}
                 <span>{tab.label}</span>
@@ -446,11 +472,10 @@ export default function InvitationEditorForm({
                       <div
                         key={tpl.id}
                         onClick={() => setTemplateId(tpl.id)}
-                        className={`p-3 rounded-2xl border-2 cursor-pointer transition ${
-                          templateId === tpl.id
+                        className={`p-3 rounded-2xl border-2 cursor-pointer transition ${templateId === tpl.id
                             ? 'border-amber-800 bg-amber-50/50 shadow-sm'
                             : 'border-stone-200 hover:border-stone-300 bg-white'
-                        }`}
+                          }`}
                       >
                         <div className="aspect-video rounded-lg overflow-hidden bg-stone-100 mb-2">
                           <img
@@ -459,7 +484,12 @@ export default function InvitationEditorForm({
                             className="w-full h-full object-cover"
                           />
                         </div>
-                        <p className="text-xs font-bold text-stone-900">{tpl.name}</p>
+                        <div className="flex items-center justify-between mb-0.5">
+                          <p className="text-xs font-bold text-stone-900">{tpl.name}</p>
+                          <span className="text-[10px] font-bold text-[#947141]">
+                            Rp {tpl.price.toLocaleString('id-ID')}
+                          </span>
+                        </div>
                         <p className="text-[10px] text-stone-500 uppercase">
                           {tpl.theme_config.layout} Layout
                         </p>
@@ -1035,51 +1065,47 @@ export default function InvitationEditorForm({
 
             {/* Inner screen content adapting to chosen template */}
             <div
-              className={`flex-1 rounded-[28px] overflow-y-auto relative p-4 space-y-6 text-center select-none transition-colors duration-500 ${
-                templateId === 'tpl-3'
+              className={`flex-1 rounded-[28px] overflow-y-auto relative p-4 space-y-6 text-center select-none transition-colors duration-500 ${templateId === 'tpl-3'
                   ? 'bg-[#140D07] text-[#F5EDE0]'
                   : templateId === 'tpl-2'
-                  ? 'bg-[#F7F5F0] text-[#1B291E]'
-                  : templateId === 'tpl-4'
-                  ? 'bg-[#080C16] text-[#F8FAFC]'
-                  : 'bg-[#FAF7F2] text-[#181B19]'
-              }`}
+                    ? 'bg-[#F7F5F0] text-[#1B291E]'
+                    : templateId === 'tpl-4'
+                      ? 'bg-[#080C16] text-[#F8FAFC]'
+                      : 'bg-[#FAF7F2] text-[#181B19]'
+                }`}
             >
               <div className="pt-6 space-y-2">
                 <span
-                  className={`text-[10px] tracking-widest uppercase font-semibold block ${
-                    templateId === 'tpl-3'
+                  className={`text-[10px] tracking-widest uppercase font-semibold block ${templateId === 'tpl-3'
                       ? 'text-[#D4AF37] font-cinzel'
                       : templateId === 'tpl-2'
-                      ? 'text-[#3E5C46]'
-                      : templateId === 'tpl-4'
-                      ? 'text-[#E6C687]'
-                      : 'text-[#947141] font-mono'
-                  }`}
+                        ? 'text-[#3E5C46]'
+                        : templateId === 'tpl-4'
+                          ? 'text-[#E6C687]'
+                          : 'text-[#947141] font-mono'
+                    }`}
                 >
                   The Wedding of
                 </span>
                 <h3
-                  className={`text-2xl font-bold leading-tight ${
-                    templateId === 'tpl-3'
+                  className={`text-2xl font-bold leading-tight ${templateId === 'tpl-3'
                       ? 'font-cinzel text-[#F5EDE0]'
                       : templateId === 'tpl-2'
-                      ? 'font-cormorant text-[#1B291E]'
-                      : templateId === 'tpl-4'
-                      ? 'font-playfair text-white'
-                      : 'font-bodoni text-[#181B19]'
-                  }`}
+                        ? 'font-cormorant text-[#1B291E]'
+                        : templateId === 'tpl-4'
+                          ? 'font-playfair text-white'
+                          : 'font-bodoni text-[#181B19]'
+                    }`}
                 >
                   {groomNickname || 'Arya'} &amp; {brideNickname || 'Dinda'}
                 </h3>
                 <p
-                  className={`text-[10px] ${
-                    templateId === 'tpl-3'
+                  className={`text-[10px] ${templateId === 'tpl-3'
                       ? 'text-[#D4AF37]/80'
                       : templateId === 'tpl-4'
-                      ? 'text-slate-400'
-                      : 'text-stone-500'
-                  }`}
+                        ? 'text-slate-400'
+                        : 'text-stone-500'
+                    }`}
                 >
                   {eventDate ? new Date(eventDate).toLocaleDateString('id-ID', { dateStyle: 'long' }) : 'Tanggal Acara'}
                 </p>
@@ -1088,15 +1114,14 @@ export default function InvitationEditorForm({
               {/* Photos */}
               <div className="grid grid-cols-2 gap-2 max-w-[240px] mx-auto">
                 <div
-                  className={`aspect-[3/4] rounded-xl overflow-hidden ${
-                    templateId === 'tpl-3'
+                  className={`aspect-[3/4] rounded-xl overflow-hidden ${templateId === 'tpl-3'
                       ? 'border border-[#D4AF37] bg-[#24170E]'
                       : templateId === 'tpl-2'
-                      ? 'rounded-t-full border-2 border-[#CCDCD0]'
-                      : templateId === 'tpl-4'
-                      ? 'border border-sky-400/40'
-                      : 'border border-[#E2DDD3]'
-                  }`}
+                        ? 'rounded-t-full border-2 border-[#CCDCD0]'
+                        : templateId === 'tpl-4'
+                          ? 'border border-sky-400/40'
+                          : 'border border-[#E2DDD3]'
+                    }`}
                 >
                   <img
                     src={groomPhoto}
@@ -1105,15 +1130,14 @@ export default function InvitationEditorForm({
                   />
                 </div>
                 <div
-                  className={`aspect-[3/4] rounded-xl overflow-hidden ${
-                    templateId === 'tpl-3'
+                  className={`aspect-[3/4] rounded-xl overflow-hidden ${templateId === 'tpl-3'
                       ? 'border border-[#D4AF37] bg-[#24170E]'
                       : templateId === 'tpl-2'
-                      ? 'rounded-t-full border-2 border-[#CCDCD0]'
-                      : templateId === 'tpl-4'
-                      ? 'border border-sky-400/40'
-                      : 'border border-[#E2DDD3]'
-                  }`}
+                        ? 'rounded-t-full border-2 border-[#CCDCD0]'
+                        : templateId === 'tpl-4'
+                          ? 'border border-sky-400/40'
+                          : 'border border-[#E2DDD3]'
+                    }`}
                 >
                   <img
                     src={bridePhoto}
@@ -1126,15 +1150,14 @@ export default function InvitationEditorForm({
               {/* Event preview snippet */}
               {events.length > 0 && (
                 <div
-                  className={`p-3 rounded-xl text-left text-xs space-y-1 ${
-                    templateId === 'tpl-3'
+                  className={`p-3 rounded-xl text-left text-xs space-y-1 ${templateId === 'tpl-3'
                       ? 'bg-[#1C120A] border border-[#D4AF37]/50 text-[#F5EDE0]'
                       : templateId === 'tpl-2'
-                      ? 'bg-white border border-[#D5E1D8] text-[#1B291E]'
-                      : templateId === 'tpl-4'
-                      ? 'bg-white/[0.04] border border-sky-400/30 text-white'
-                      : 'bg-white border border-[#E2DDD3] text-stone-900'
-                  }`}
+                        ? 'bg-white border border-[#D5E1D8] text-[#1B291E]'
+                        : templateId === 'tpl-4'
+                          ? 'bg-white/[0.04] border border-sky-400/30 text-white'
+                          : 'bg-white border border-[#E2DDD3] text-stone-900'
+                    }`}
                 >
                   <p className="font-bold">{events[0].title}</p>
                   <p className="text-[11px] opacity-80">{events[0].venueName}</p>
@@ -1147,15 +1170,14 @@ export default function InvitationEditorForm({
               {/* Bank snippet */}
               {bankAccounts.length > 0 && (
                 <div
-                  className={`p-3 rounded-xl text-left text-xs ${
-                    templateId === 'tpl-3'
+                  className={`p-3 rounded-xl text-left text-xs ${templateId === 'tpl-3'
                       ? 'bg-[#24170E] border border-[#D4AF37]/40 text-[#D4AF37]'
                       : templateId === 'tpl-2'
-                      ? 'bg-[#E8EFE9] border border-[#CCDCD0] text-[#2C4233]'
-                      : templateId === 'tpl-4'
-                      ? 'bg-slate-900 border border-sky-400/30 text-[#E6C687]'
-                      : 'bg-[#F2EEE7] border border-[#E2DDD3] text-stone-900'
-                  }`}
+                        ? 'bg-[#E8EFE9] border border-[#CCDCD0] text-[#2C4233]'
+                        : templateId === 'tpl-4'
+                          ? 'bg-slate-900 border border-sky-400/30 text-[#E6C687]'
+                          : 'bg-[#F2EEE7] border border-[#E2DDD3] text-stone-900'
+                    }`}
                 >
                   <p className="text-[10px] uppercase font-bold">
                     {bankAccounts[0].bankName}: {bankAccounts[0].accountNumber}

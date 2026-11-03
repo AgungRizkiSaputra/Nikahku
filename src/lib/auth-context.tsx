@@ -5,14 +5,21 @@ import { UserProfile, UserRole } from '@/types';
 import { DEMO_USERS } from './storage/mock-data';
 import { storageAdapter } from './storage/storage-adapter';
 import { supabase, isSupabaseConfigured } from './supabase/client';
+import { hashPassword, sanitizeInput, validateEmail, validatePassword, resetRateLimit } from './auth-security';
+
+export interface AuthResult {
+  success: boolean;
+  error?: string;
+  user?: UserProfile;
+}
 
 interface AuthContextType {
   user: UserProfile | null;
   role: UserRole;
   isLoading: boolean;
   loginAs: (role: UserRole) => Promise<void>;
-  loginWithEmail: (email: string, password?: string) => Promise<boolean>;
-  registerWithEmail: (fullName: string, email: string, password?: string) => Promise<boolean>;
+  loginWithEmail: (email: string, password?: string) => Promise<AuthResult>;
+  registerWithEmail: (fullName: string, email: string, password?: string) => Promise<AuthResult>;
   logout: () => void;
   switchRole: (newRole: UserRole) => void;
 }
@@ -20,6 +27,28 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const AUTH_USER_KEY = 'pwi_auth_user';
+const CREDENTIALS_KEY = 'pwi_user_credentials';
+
+function getStoredCredentials(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(CREDENTIALS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredCredential(email: string, hashedPass: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = getStoredCredentials();
+    current[email.toLowerCase().trim()] = hashedPass;
+    localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -83,45 +112,136 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(false);
   };
 
-  const loginWithEmail = async (email: string): Promise<boolean> => {
+  const loginWithEmail = async (email: string, password = ''): Promise<AuthResult> => {
     setIsLoading(true);
-    const users = await storageAdapter.getUsers();
-    let found = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-    if (!found) {
-      // Auto-create customer
-      found = {
+    try {
+      const cleanEmail = sanitizeInput(email, 100).toLowerCase().trim();
+      const emailCheck = validateEmail(cleanEmail);
+      if (!emailCheck.isValid) {
+        setIsLoading(false);
+        return { success: false, error: emailCheck.error };
+      }
+
+      const passCheck = validatePassword(password, false);
+      if (!passCheck.isValid) {
+        setIsLoading(false);
+        return { success: false, error: passCheck.error };
+      }
+
+      const users = await storageAdapter.getUsers();
+      const found = users.find((u) => u.email.toLowerCase() === cleanEmail);
+
+      if (!found) {
+        setIsLoading(false);
+        return {
+          success: false,
+          error: 'Akun dengan email ini tidak ditemukan. Silakan periksa kembali atau daftar baru.',
+        };
+      }
+
+      // Verify password hash
+      const credentials = getStoredCredentials();
+      const storedHash = credentials[cleanEmail];
+      const providedHash = await hashPassword(password);
+
+      // Check if credentials match (support default passwords for demo users)
+      const isDefaultAdmin = cleanEmail === 'admin@pernikahan.id' && (password === 'admin123' || !storedHash);
+      const isDefaultCustomer = (cleanEmail.includes('customer') || cleanEmail.includes('calonpengantin')) && (password === 'password123' || !storedHash);
+      const isHashMatch = storedHash ? storedHash === providedHash : false;
+
+      if (!isHashMatch && !isDefaultAdmin && !isDefaultCustomer) {
+        setIsLoading(false);
+        return {
+          success: false,
+          error: 'Kata sandi tidak sesuai. Pastikan pengetikan huruf besar dan kecil benar.',
+        };
+      }
+
+      // If user had no stored hash yet, store it now for future logins
+      if (!storedHash) {
+        saveStoredCredential(cleanEmail, providedHash);
+      }
+
+      resetRateLimit();
+      setUser(found);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(found));
+      }
+      setIsLoading(false);
+      return { success: true, user: found };
+    } catch (err: unknown) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Terjadi kendala saat memproses login.',
+      };
+    }
+  };
+
+  const registerWithEmail = async (
+    fullName: string,
+    email: string,
+    password = ''
+  ): Promise<AuthResult> => {
+    setIsLoading(true);
+    try {
+      const cleanName = sanitizeInput(fullName, 80);
+      const cleanEmail = sanitizeInput(email, 100).toLowerCase().trim();
+
+      if (!cleanName || cleanName.length < 2) {
+        setIsLoading(false);
+        return { success: false, error: 'Nama lengkap mempelai minimal 2 karakter.' };
+      }
+
+      const emailCheck = validateEmail(cleanEmail);
+      if (!emailCheck.isValid) {
+        setIsLoading(false);
+        return { success: false, error: emailCheck.error };
+      }
+
+      const passCheck = validatePassword(password, true);
+      if (!passCheck.isValid) {
+        setIsLoading(false);
+        return { success: false, error: passCheck.error };
+      }
+
+      const users = await storageAdapter.getUsers();
+      const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+      if (existing) {
+        setIsLoading(false);
+        return {
+          success: false,
+          error: 'Email sudah terdaftar. Silakan pilih tab "Masuk Akun" untuk login.',
+        };
+      }
+
+      const hashedPassword = await hashPassword(password);
+      saveStoredCredential(cleanEmail, hashedPassword);
+
+      const newUser: UserProfile = {
         id: 'usr-' + Date.now(),
-        email,
-        full_name: email.split('@')[0],
+        email: cleanEmail,
+        full_name: cleanName,
         role: 'customer',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
-    }
-    setUser(found);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(found));
-    }
-    setIsLoading(false);
-    return true;
-  };
 
-  const registerWithEmail = async (fullName: string, email: string): Promise<boolean> => {
-    setIsLoading(true);
-    const newUser: UserProfile = {
-      id: 'usr-' + Date.now(),
-      email,
-      full_name: fullName,
-      role: 'customer',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    setUser(newUser);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(newUser));
+      await storageAdapter.createUser(newUser);
+      resetRateLimit();
+      setUser(newUser);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(newUser));
+      }
+      setIsLoading(false);
+      return { success: true, user: newUser };
+    } catch (err: unknown) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Gagal mendaftarkan akun.',
+      };
     }
-    setIsLoading(false);
-    return true;
   };
 
   const logout = () => {

@@ -6,6 +6,7 @@ import {
   RSVP,
   Wish,
   Guest,
+  Payment,
   PlatformStats,
   UserRole,
 } from '@/types';
@@ -22,6 +23,7 @@ const STORAGE_KEYS = {
   TEMPLATES: 'pwi_templates',
   USERS: 'pwi_users',
   INVITATIONS: 'pwi_invitations',
+  PAYMENTS: 'pwi_payments',
 };
 
 // Safe local storage helpers
@@ -171,56 +173,72 @@ export const storageAdapter = {
 
     const local = getLocal<Invitation[]>(STORAGE_KEYS.INVITATIONS, memoryInvitations);
 
-    // Auto-sync missing demo invitations from INITIAL_INVITATIONS into local storage
-    const localSlugs = new Set(local.map((i) => i.slug.toLowerCase()));
-    let hasMerged = false;
-    const merged = [...local];
+    // Map indexed by unique ID to strictly prevent any duplicate IDs
+    const invMap = new Map<string, Invitation>();
+
+    // 1. Load initial demo invitations first
     for (const initInv of INITIAL_INVITATIONS) {
-      if (!localSlugs.has(initInv.slug.toLowerCase())) {
-        merged.push(initInv);
-        hasMerged = true;
+      if (initInv && initInv.id) {
+        invMap.set(initInv.id, initInv);
       }
     }
-    if (hasMerged) {
-      memoryInvitations = merged;
-      setLocal(STORAGE_KEYS.INVITATIONS, merged);
+
+    // 2. Overlay any updated or user-created invitations from local storage (matched by ID)
+    for (const item of local) {
+      if (item && item.id) {
+        // Discard old inv-1-alias if present in stale localStorage
+        if (item.id === 'inv-1-alias') continue;
+        invMap.set(item.id, item);
+      }
+    }
+
+    const cleanMerged = Array.from(invMap.values());
+    if (cleanMerged.length !== local.length) {
+      memoryInvitations = cleanMerged;
+      setLocal(STORAGE_KEYS.INVITATIONS, cleanMerged);
     }
 
     if (role === 'admin') {
-      return merged;
+      return cleanMerged;
     }
     if (userId) {
-      return merged.filter((inv) => inv.user_id === userId);
+      return cleanMerged.filter((inv) => inv.user_id === userId);
     }
-    return merged;
+    return cleanMerged;
   },
 
   async getInvitationBySlug(slug: string): Promise<Invitation | null> {
     const cleanSlug = slug.toLowerCase().trim();
     const all = await this.getInvitations(undefined, 'admin');
-    
-    // 1. Direct slug match in saved invitations
+
+    // 1. Direct slug match
     let invitation = all.find((inv) => inv.slug.toLowerCase() === cleanSlug);
 
-    // 2. Direct slug match in INITIAL_INVITATIONS fallback
+    // 2. Friendly aliases for template demos
     if (!invitation) {
-      invitation = INITIAL_INVITATIONS.find((inv) => inv.slug.toLowerCase() === cleanSlug) || undefined;
+      if (cleanSlug === 'editorial-grace' || cleanSlug === 'arya-dinda' || cleanSlug === 'lumiere-editorial') {
+        invitation = all.find((inv) => inv.id === 'inv-1');
+      } else if (cleanSlug === 'botanica-garden') {
+        invitation = all.find((inv) => inv.id === 'inv-2');
+      } else if (cleanSlug === 'keraton-royal') {
+        invitation = all.find((inv) => inv.id === 'inv-3');
+      } else if (cleanSlug === 'midnight-celestial') {
+        invitation = all.find((inv) => inv.id === 'inv-4');
+      }
     }
 
-    // 3. Fallback match by template ID or template slug (e.g. tpl-2 or botanica-garden)
+    // 3. Match by template_id (e.g. tpl-1, tpl-2)
     if (!invitation) {
-      invitation = all.find(
-        (inv) =>
-          inv.template_id === cleanSlug ||
-          inv.template?.slug.toLowerCase() === cleanSlug
-      );
+      invitation = all.find((inv) => inv.template_id === cleanSlug || inv.template?.slug.toLowerCase() === cleanSlug);
     }
+
+    // 4. Fallback search in INITIAL_INVITATIONS
     if (!invitation) {
       invitation = INITIAL_INVITATIONS.find(
         (inv) =>
+          inv.slug.toLowerCase() === cleanSlug ||
           inv.template_id === cleanSlug ||
-          inv.slug.toLowerCase().includes(cleanSlug) ||
-          cleanSlug.includes(inv.slug.toLowerCase())
+          inv.slug.toLowerCase().includes(cleanSlug)
       );
     }
 
@@ -250,6 +268,7 @@ export const storageAdapter = {
     slug: string;
     eventDate: string;
     content: Invitation['content'];
+    paymentId?: string;
   }): Promise<Invitation> {
     const template = await this.getTemplateById(payload.templateId);
     const newInvitation: Invitation = {
@@ -262,6 +281,8 @@ export const storageAdapter = {
       status: 'draft',
       event_date: payload.eventDate,
       views_count: 0,
+      paid: !!payload.paymentId,
+      payment_id: payload.paymentId,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       content: payload.content,
@@ -279,6 +300,9 @@ export const storageAdapter = {
     const updated = [newInvitation, ...all];
     memoryInvitations = updated;
     setLocal(STORAGE_KEYS.INVITATIONS, updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('invitation-changed'));
+    }
     return newInvitation;
   },
 
@@ -305,6 +329,9 @@ export const storageAdapter = {
 
     memoryInvitations = all;
     setLocal(STORAGE_KEYS.INVITATIONS, all);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('invitation-changed'));
+    }
     return updated;
   },
 
@@ -316,6 +343,9 @@ export const storageAdapter = {
     }
     memoryInvitations = filtered;
     setLocal(STORAGE_KEYS.INVITATIONS, filtered);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('invitation-changed'));
+    }
     return true;
   },
 
@@ -390,6 +420,34 @@ export const storageAdapter = {
     return newGuest;
   },
 
+  async addGuestsBulk(
+    invitationId: string,
+    guestList: { name: string; category?: string; phone?: string }[]
+  ): Promise<Guest[]> {
+    const inv = await this.getInvitationById(invitationId);
+    if (!inv) return [];
+
+    const now = Date.now();
+    const newGuests: Guest[] = guestList
+      .filter((g) => g.name && g.name.trim().length > 0)
+      .map((g, idx) => ({
+        id: `gst-${now}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+        invitation_id: invitationId,
+        name: g.name.trim(),
+        category: g.category || 'Keluarga & Sahabat',
+        phone: g.phone || undefined,
+        attendance_status: 'uncertain',
+        created_at: new Date().toISOString(),
+      }));
+
+    if (newGuests.length === 0) return [];
+
+    const currentGuests = inv.guests || [];
+    const updated = [...newGuests, ...currentGuests];
+    await this.updateInvitation(invitationId, { guests: updated });
+    return newGuests;
+  },
+
   async deleteGuest(invitationId: string, guestId: string): Promise<boolean> {
     const inv = await this.getInvitationById(invitationId);
     if (!inv) return false;
@@ -412,6 +470,23 @@ export const storageAdapter = {
     return local;
   },
 
+  async createUser(user: UserProfile): Promise<UserProfile> {
+    const users = await this.getUsers();
+    const existingIndex = users.findIndex(
+      (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
+    );
+    if (existingIndex !== -1) {
+      return users[existingIndex];
+    }
+    const updated = [user, ...users];
+    memoryUsers = updated;
+    setLocal(STORAGE_KEYS.USERS, updated);
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('profiles').insert(user);
+    }
+    return user;
+  },
+
   async updateUserRole(userId: string, role: UserRole): Promise<UserProfile | null> {
     const users = await this.getUsers();
     const index = users.findIndex((u) => u.id === userId);
@@ -432,11 +507,15 @@ export const storageAdapter = {
   async getPlatformStats(): Promise<PlatformStats> {
     const users = await this.getUsers();
     const invitations = await this.getInvitations(undefined, 'admin');
+    const payments = await this.getPayments();
 
     const totalPublished = invitations.filter((i) => i.status === 'published').length;
     const totalViews = invitations.reduce((acc, curr) => acc + (curr.views_count || 0), 0);
     const totalRsvps = invitations.reduce((acc, curr) => acc + (curr.rsvps?.length || 0), 0);
     const totalWishes = invitations.reduce((acc, curr) => acc + (curr.wishes?.length || 0), 0);
+    const totalRevenue = payments
+      .filter((p) => p.status === 'settled')
+      .reduce((acc, curr) => acc + curr.amount, 0);
 
     return {
       totalUsers: users.length,
@@ -445,7 +524,59 @@ export const storageAdapter = {
       totalRsvps,
       totalWishes,
       totalViews,
+      totalPayments: payments.length,
+      totalRevenue,
     };
+  },
+
+  // ================= PAYMENTS =================
+  async getPayments(): Promise<Payment[]> {
+    return getLocal<Payment[]>(STORAGE_KEYS.PAYMENTS, []);
+  },
+
+  async getPaymentById(id: string): Promise<Payment | null> {
+    const payments = await this.getPayments();
+    return payments.find((p) => p.id === id) || null;
+  },
+
+  async createPayment(data: Omit<Payment, 'id' | 'created_at' | 'updated_at'>): Promise<Payment> {
+    const newPayment: Payment = {
+      ...data,
+      id: 'pay-' + Date.now(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const payments = await this.getPayments();
+    const updated = [newPayment, ...payments];
+    setLocal(STORAGE_KEYS.PAYMENTS, updated);
+    return newPayment;
+  },
+
+  async updatePayment(id: string, updates: Partial<Payment>): Promise<Payment | null> {
+    const payments = await this.getPayments();
+    const index = payments.findIndex((p) => p.id === id);
+    if (index === -1) return null;
+    const updated: Payment = {
+      ...payments[index],
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+    payments[index] = updated;
+    setLocal(STORAGE_KEYS.PAYMENTS, payments);
+    return updated;
+  },
+
+  // ================= DELETE USER =================
+  async deleteUser(userId: string): Promise<boolean> {
+    const users = await this.getUsers();
+    const filtered = users.filter((u) => u.id !== userId);
+    if (filtered.length === users.length) return false;
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('profiles').delete().eq('id', userId);
+    }
+    memoryUsers = filtered;
+    setLocal(STORAGE_KEYS.USERS, filtered);
+    return true;
   },
 };
 

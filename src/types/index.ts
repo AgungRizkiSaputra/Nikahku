@@ -32,6 +32,8 @@ export interface ThemeConfig {
 }
 
 export interface Template {
+  // Price in Indonesian Rupiah (IDR) for the digital invitation.
+  price: number;
   id: string;
   category_id?: string;
   category?: TemplateCategory;
@@ -72,7 +74,7 @@ export interface LoveStory {
 
 export interface BankAccount {
   id: string;
-  bankName: string; // "BCA", "Mandiri", "BRI", "BSI", etc.
+  bankName: string; // e.g. "BCA", "Mandiri", "BRI", "BSI"
   accountNumber: string;
   accountHolder: string;
   qrisUrl?: string;
@@ -81,7 +83,7 @@ export interface BankAccount {
 export interface InvitationContent {
   id?: string;
   invitation_id?: string;
-  
+
   // Groom
   groom_name: string;
   groom_nickname: string;
@@ -89,7 +91,7 @@ export interface InvitationContent {
   groom_mother: string;
   groom_photo: string;
   groom_instagram?: string;
-  
+
   // Bride
   bride_name: string;
   bride_nickname: string;
@@ -97,18 +99,18 @@ export interface InvitationContent {
   bride_mother: string;
   bride_photo: string;
   bride_instagram?: string;
-  
+
   // Quote
   quote: string;
   quote_source: string;
-  
+
   // Customization
   primary_color: string;
   font_family: string;
   music_url: string;
   custom_css?: string;
   theme_override?: Partial<ThemeConfig>;
-  
+
   // Lists
   events: EventDetail[];
   love_stories: LoveStory[];
@@ -166,7 +168,24 @@ export interface InvitationVisit {
   created_at: string;
 }
 
+export interface Payment {
+  id: string;
+  invitation_id: string;
+  user_id: string;
+  amount: number; // in IDR
+  currency: 'IDR';
+  provider: 'manual' | 'midtrans' | 'xendit';
+  status: 'pending' | 'settled' | 'failed' | 'cancelled';
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Invitation {
+  // Indicates whether the invitation has been paid for (for paid templates).
+  paid: boolean;
+  // Optional reference to a payment record when payment is completed.
+  payment_id?: string;
+
   id: string;
   user_id: string;
   template_id: string;
@@ -178,7 +197,7 @@ export interface Invitation {
   views_count: number;
   created_at: string;
   updated_at: string;
-  
+
   // Joined relations
   content?: InvitationContent;
   gallery?: InvitationGalleryItem[];
@@ -195,5 +214,6 @@ export interface PlatformStats {
   totalRsvps: number;
   totalWishes: number;
   totalViews: number;
+  totalPayments: number;
+  totalRevenue: number;
 }
-
