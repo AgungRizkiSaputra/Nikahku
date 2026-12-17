@@ -8,6 +8,8 @@ import {
   Guest,
   Payment,
   PlatformStats,
+  PlatformSettings,
+  SecurityLog,
   UserRole,
 } from '@/types';
 import {
@@ -20,10 +22,19 @@ import { supabase, isSupabaseConfigured } from '../supabase/client';
 
 const STORAGE_KEYS = {
   CATEGORIES: 'pwi_categories',
-  TEMPLATES: 'pwi_templates',
-  USERS: 'pwi_users',
-  INVITATIONS: 'pwi_invitations',
+  TEMPLATES: 'pwi_templates_v2',
+  USERS: 'pwi_users_v2',
+  INVITATIONS: 'pwi_invitations_v2',
   PAYMENTS: 'pwi_payments',
+  SETTINGS: 'pwi_platform_settings',
+  SECURITY_LOGS: 'pwi_security_logs',
+};
+
+const DEFAULT_SETTINGS: PlatformSettings = {
+  siteName: 'MAVENA Digital Atelier',
+  supportEmail: 'concierge@mavena.id',
+  maintenanceMode: false,
+  updated_at: '2026-01-01T00:00:00.000Z',
 };
 
 // Safe local storage helpers
@@ -50,7 +61,7 @@ function setLocal<T>(key: string, value: T): void {
 let memoryCategories = [...INITIAL_CATEGORIES];
 let memoryTemplates = [...INITIAL_TEMPLATES];
 let memoryUsers = [...DEMO_USERS];
-let memoryInvitations = [...INITIAL_INVITATIONS];
+let memoryInvitations: Invitation[] = [];
 
 export const storageAdapter = {
   // ================= CATEGORIES =================
@@ -173,31 +184,14 @@ export const storageAdapter = {
 
     const local = getLocal<Invitation[]>(STORAGE_KEYS.INVITATIONS, memoryInvitations);
 
-    // Map indexed by unique ID to strictly prevent any duplicate IDs
     const invMap = new Map<string, Invitation>();
-
-    // 1. Load initial demo invitations first
-    for (const initInv of INITIAL_INVITATIONS) {
-      if (initInv && initInv.id) {
-        invMap.set(initInv.id, initInv);
-      }
-    }
-
-    // 2. Overlay any updated or user-created invitations from local storage (matched by ID)
     for (const item of local) {
       if (item && item.id) {
-        // Discard old inv-1-alias if present in stale localStorage
-        if (item.id === 'inv-1-alias') continue;
         invMap.set(item.id, item);
       }
     }
 
     const cleanMerged = Array.from(invMap.values());
-    if (cleanMerged.length !== local.length) {
-      memoryInvitations = cleanMerged;
-      setLocal(STORAGE_KEYS.INVITATIONS, cleanMerged);
-    }
-
     if (role === 'admin') {
       return cleanMerged;
     }
@@ -209,22 +203,37 @@ export const storageAdapter = {
 
   async getInvitationBySlug(slug: string): Promise<Invitation | null> {
     const cleanSlug = slug.toLowerCase().trim();
+
+    // 0. Canonical template demo slugs always render their true template design & palette
+    const demoSlugMap: Record<string, { invId: string; tplId: string }> = {
+      'lumiere-editorial': { invId: 'inv-1', tplId: 'tpl-1' },
+      'editorial-grace': { invId: 'inv-1', tplId: 'tpl-1' },
+      'botanica-garden': { invId: 'inv-2', tplId: 'tpl-2' },
+      'keraton-royal': { invId: 'inv-3', tplId: 'tpl-3' },
+      'midnight-celestial': { invId: 'inv-4', tplId: 'tpl-4' },
+    };
+
+    if (demoSlugMap[cleanSlug]) {
+      const { invId, tplId } = demoSlugMap[cleanSlug];
+      const baseDemo = INITIAL_INVITATIONS.find((inv) => inv.id === invId);
+      if (baseDemo) {
+        const canonicalTemplate = await this.getTemplateById(tplId);
+        return {
+          ...baseDemo,
+          template_id: tplId,
+          template: canonicalTemplate || undefined,
+        };
+      }
+    }
+
     const all = await this.getInvitations(undefined, 'admin');
 
     // 1. Direct slug match
     let invitation = all.find((inv) => inv.slug.toLowerCase() === cleanSlug);
 
-    // 2. Friendly aliases for template demos
-    if (!invitation) {
-      if (cleanSlug === 'editorial-grace' || cleanSlug === 'arya-dinda' || cleanSlug === 'lumiere-editorial') {
-        invitation = all.find((inv) => inv.id === 'inv-1');
-      } else if (cleanSlug === 'botanica-garden') {
-        invitation = all.find((inv) => inv.id === 'inv-2');
-      } else if (cleanSlug === 'keraton-royal') {
-        invitation = all.find((inv) => inv.id === 'inv-3');
-      } else if (cleanSlug === 'midnight-celestial') {
-        invitation = all.find((inv) => inv.id === 'inv-4');
-      }
+    // 2. Friendly alias for Arya & Dinda
+    if (!invitation && cleanSlug === 'arya-dinda') {
+      invitation = all.find((inv) => inv.id === 'inv-1');
     }
 
     // 3. Match by template_id (e.g. tpl-1, tpl-2)
@@ -244,21 +253,23 @@ export const storageAdapter = {
 
     if (!invitation) return null;
 
-    // Attach template if not present
-    if (!invitation.template) {
-      invitation.template = (await this.getTemplateById(invitation.template_id)) || undefined;
-    }
-    return invitation;
+    // Always attach fresh template config so palette/layout updates reflect immediately
+    const freshTemplate = await this.getTemplateById(invitation.template_id);
+    return {
+      ...invitation,
+      template: freshTemplate || invitation.template,
+    };
   },
 
   async getInvitationById(id: string): Promise<Invitation | null> {
     const all = await this.getInvitations(undefined, 'admin');
     const invitation = all.find((inv) => inv.id === id);
     if (!invitation) return null;
-    if (!invitation.template) {
-      invitation.template = (await this.getTemplateById(invitation.template_id)) || undefined;
-    }
-    return invitation;
+    const freshTemplate = await this.getTemplateById(invitation.template_id);
+    return {
+      ...invitation,
+      template: freshTemplate || invitation.template,
+    };
   },
 
   async createInvitation(payload: {
@@ -271,6 +282,16 @@ export const storageAdapter = {
     paymentId?: string;
   }): Promise<Invitation> {
     const template = await this.getTemplateById(payload.templateId);
+
+    // OWASP A04: Verify paymentId actually exists and belongs to the user
+    let verifiedPayment: Payment | null = null;
+    if (payload.paymentId) {
+      const candidate = await this.getPaymentById(payload.paymentId);
+      if (candidate && candidate.user_id === payload.userId && candidate.status !== 'cancelled') {
+        verifiedPayment = candidate;
+      }
+    }
+
     const newInvitation: Invitation = {
       id: 'inv-' + Date.now(),
       user_id: payload.userId,
@@ -281,8 +302,8 @@ export const storageAdapter = {
       status: 'draft',
       event_date: payload.eventDate,
       views_count: 0,
-      paid: !!payload.paymentId,
-      payment_id: payload.paymentId,
+      paid: verifiedPayment?.status === 'settled',
+      payment_id: verifiedPayment?.id,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       content: payload.content,
@@ -563,6 +584,14 @@ export const storageAdapter = {
     };
     payments[index] = updated;
     setLocal(STORAGE_KEYS.PAYMENTS, payments);
+
+    // Sync paid status with linked invitation if present
+    if (updated.invitation_id && updates.status) {
+      await this.updateInvitation(updated.invitation_id, {
+        paid: updates.status === 'settled',
+        payment_id: updated.id,
+      });
+    }
     return updated;
   },
 
@@ -577,6 +606,39 @@ export const storageAdapter = {
     memoryUsers = filtered;
     setLocal(STORAGE_KEYS.USERS, filtered);
     return true;
+  },
+
+  // ================= PLATFORM SETTINGS =================
+  async getSettings(): Promise<PlatformSettings> {
+    return getLocal<PlatformSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+  },
+
+  async saveSettings(settings: Omit<PlatformSettings, 'updated_at'>): Promise<PlatformSettings> {
+    const updated: PlatformSettings = {
+      ...settings,
+      updated_at: new Date().toISOString(),
+    };
+    setLocal(STORAGE_KEYS.SETTINGS, updated);
+    return updated;
+  },
+
+  // ================= SECURITY AUDIT LOGS (OWASP A09) =================
+  async getSecurityLogs(): Promise<SecurityLog[]> {
+    return getLocal<SecurityLog[]>(STORAGE_KEYS.SECURITY_LOGS, []);
+  },
+
+  async addSecurityLog(
+    entry: Omit<SecurityLog, 'id' | 'created_at'>
+  ): Promise<SecurityLog> {
+    const log: SecurityLog = {
+      ...entry,
+      id: 'sec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      created_at: new Date().toISOString(),
+    };
+    const existing = getLocal<SecurityLog[]>(STORAGE_KEYS.SECURITY_LOGS, []);
+    const updated = [log, ...existing].slice(0, 100); // keep latest 100 events
+    setLocal(STORAGE_KEYS.SECURITY_LOGS, updated);
+    return log;
   },
 };
 

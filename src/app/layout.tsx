@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
+import MotionProvider from '@/components/common/MotionProvider';
 
 export const metadata: Metadata = {
-  title: 'NikahKu - Platform Undangan Pernikahan Digital Premium & Modern',
+  title: 'MAVENA — Luxury Digital Wedding Invitation Atelier',
   description:
-    'Rancang dan bagikan undangan pernikahan digital eksklusif dengan estetika abadi, tipografi adiluhung, amplop personal, musik romantis, dan sistem RSVP instan.',
+    'Rancang dan bagikan undangan pernikahan digital eksklusif dengan estetika editorial abadi, tipografi adiluhung, amplop personal, musik romantis, dan sistem RSVP terintegrasi.',
 };
 
 export default function RootLayout({
@@ -25,7 +26,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[#FAF7F2] text-stone-900 antialiased selection:bg-amber-200 selection:text-amber-950">
         <AuthProvider>
-          <div className="flex-1 flex flex-col">{children}</div>
+          <MotionProvider>{children}</MotionProvider>
         </AuthProvider>
       </body>
     </html>

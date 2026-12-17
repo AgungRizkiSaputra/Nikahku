@@ -1,5 +1,5 @@
 /**
- * Security & Input Sanitization Utilities for NikahKu Auth System
+ * Security & Input Sanitization Utilities for MAVENA Auth System
  * Protects against XSS, Injection Attacks, Brute-Force, and Malicious Input.
  */
 
@@ -137,7 +137,7 @@ export function validatePassword(password: string, isRegister = false): Password
 export async function hashPassword(password: string): Promise<string> {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
     try {
-      const msgBuffer = new TextEncoder().encode(password + ':nikahku-salt-2026');
+      const msgBuffer = new TextEncoder().encode(password + ':mavena-salt-2026');
       const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -148,7 +148,7 @@ export async function hashPassword(password: string): Promise<string> {
 
   // Fallback safe string hash algorithm
   let hash = 0;
-  const salted = password + ':nikahku-salt-2026';
+  const salted = password + ':mavena-salt-2026';
   for (let i = 0; i < salted.length; i++) {
     const char = salted.charCodeAt(i);
     hash = (hash << 5) - hash + char;
@@ -166,7 +166,7 @@ export interface RateLimitStatus {
   attemptsLeft: number;
 }
 
-export function checkRateLimit(maxAttempts = 5, lockDurationSeconds = 60): RateLimitStatus {
+export function checkRateLimit(maxAttempts = 5): RateLimitStatus {
   if (typeof window === 'undefined') {
     return { isLocked: false, remainingSeconds: 0, attemptsLeft: maxAttempts };
   }
@@ -206,7 +206,7 @@ export function recordFailedAttempt(maxAttempts = 5, lockDurationSeconds = 60): 
   try {
     const raw = localStorage.getItem(RATE_LIMIT_KEY);
     const now = Date.now();
-    let record: { attempts: number; lockUntil: number } = raw
+    const record: { attempts: number; lockUntil: number } = raw
       ? JSON.parse(raw)
       : { attempts: 0, lockUntil: 0 };
 
@@ -235,6 +235,27 @@ export function resetRateLimit(): void {
     localStorage.removeItem(RATE_LIMIT_KEY);
   } catch {
     // ignore
+  }
+}
+
+/**
+ * Validate and sanitize external/internal URLs to prevent javascript: or data: XSS injection (OWASP A03).
+ */
+export function sanitizeUrl(url: string, fallback = ''): string {
+  if (!url || typeof url !== 'string') return fallback;
+  const trimmed = url.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return fallback;
+  } catch {
+    return fallback;
   }
 }
 

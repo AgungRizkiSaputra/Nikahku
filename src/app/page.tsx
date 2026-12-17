@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { motion, AnimatePresence } from 'motion/react';
 import Navbar from '@/components/common/Navbar';
 import Footer from '@/components/common/Footer';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
@@ -8,28 +11,18 @@ import { Template } from '@/types';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import {
-  Heart,
   ArrowRight,
   Eye,
-  Check,
-  Smartphone,
-  Music,
-  MapPin,
-  Calendar,
-  Gift,
-  Share2,
-  Users,
   ChevronDown,
   ChevronUp,
-  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import AuthModal from '@/components/auth/AuthModal';
-import confetti from 'canvas-confetti';
 
 export default function LandingPage() {
   const router = useRouter();
-  const { role } = useAuth();
+  const { user, role } = useAuth();
+  const mainRef = useRef<HTMLElement | null>(null);
   const [featuredTemplates, setFeaturedTemplates] = useState<Template[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
@@ -48,27 +41,99 @@ export default function LandingPage() {
     loadFeatured();
   }, []);
 
-  const handleCreateCTA = () => {
+  useEffect(() => {
+    if (typeof window === 'undefined' || !mainRef.current) return;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const mm = gsap.matchMedia();
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const ctx = gsap.context(() => {
+        gsap.from('.hero-stagger', {
+          y: 26,
+          opacity: 0,
+          duration: 0.85,
+          stagger: 0.1,
+          ease: 'power3.out',
+        });
+
+        gsap.to('.hero-stationery-parallax', {
+          y: -24,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '.hero-section',
+            start: 'top top',
+            end: 'bottom top',
+            scrub: 0.6,
+          },
+        });
+
+        gsap.from('.template-card-reveal', {
+          y: 32,
+          opacity: 0,
+          duration: 0.75,
+          stagger: 0.12,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: '#templates-showcase',
+            start: 'top 78%',
+            once: true,
+          },
+        });
+
+        gsap.from('.feature-reveal', {
+          y: 24,
+          opacity: 0,
+          duration: 0.65,
+          stagger: 0.08,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: '#features',
+            start: 'top 80%',
+            once: true,
+          },
+        });
+
+        gsap.from('.step-reveal', {
+          y: 22,
+          opacity: 0,
+          duration: 0.65,
+          stagger: 0.1,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: '#how-it-works',
+            start: 'top 80%',
+            once: true,
+          },
+        });
+      }, mainRef);
+
+      return () => ctx.revert();
+    });
+
+    return () => mm.revert();
+  }, [featuredTemplates.length]);
+
+  const handleCreateCTA = async () => {
     if (role === 'guest') {
       setAuthModalOpen(true);
-    } else {
-      router.push('/dashboard/invitations/create');
+      return;
     }
+    if (role === 'admin') {
+      router.push('/admin');
+      return;
+    }
+    if (user) {
+      const existing = await storageAdapter.getInvitations(user.id, 'customer');
+      if (existing.length > 0) {
+        router.push('/dashboard');
+        return;
+      }
+    }
+    router.push('/templates');
   };
 
   const handleSealClick = () => {
     setSealOpen(!sealOpen);
-    if (!sealOpen) {
-      try {
-        confetti({
-          particleCount: 40,
-          spread: 50,
-          origin: { y: 0.6 },
-        });
-      } catch {
-        // ignore
-      }
-    }
   };
 
   const faqs = [
@@ -94,24 +159,27 @@ export default function LandingPage() {
     <>
       <Navbar />
 
-      <main className="flex-1 bg-[#FAF7F2] text-[#181B19]">
-        {/* HERO SECTION: The Page is the Object */}
-        <section className="pt-16 pb-20 md:pt-24 md:pb-28 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            {/* Left Column: Two-line Title & Plain Assertion */}
+      <main ref={mainRef} className="flex-1 bg-[#FAF7F2] text-[#181B19] w-full overflow-x-clip">
+        {/* HERO SECTION: Luxury Editorial Atelier */}
+        <section className="hero-section pt-16 pb-20 md:pt-24 md:pb-28 px-4 sm:px-6 lg:px-8 border-b border-[#E2DDD3]">
+          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+            {/* Left Column: Oversized Editorial Title */}
             <div className="lg:col-span-7 space-y-6">
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-serif font-bold text-[#181B19] leading-[1.1] tracking-tight">
+              <span className="hero-stagger text-[10px] uppercase tracking-[0.35em] text-[#8C6239] font-semibold block">
+                MAVENA Digital Wedding Atelier
+              </span>
+              <h1 className="hero-stagger text-4xl sm:text-5xl lg:text-6xl font-bodoni font-normal text-[#1A1714] leading-[1.06] tracking-tight">
                 Undangan Pernikahan Digital dengan Estetika Abadi
               </h1>
 
-              <p className="text-base sm:text-lg text-stone-700 max-w-xl leading-relaxed">
-                Rancang undangan digital berstandar cetak letterpress dengan tipografi anggun, amplop nama tamu personal, musik romantis, dan sistem RSVP instan.
+              <p className="hero-stagger text-base sm:text-lg text-[#4A4239] max-w-xl leading-relaxed">
+                Dirancang berstandar cetak letterpress dengan tipografi klasik, amplop nama tamu personal, musik pengiring, dan sistem RSVP terintegrasi.
               </p>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+              <div className="hero-stagger flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
                 <button
                   onClick={handleCreateCTA}
-                  className="py-3 px-6 rounded bg-[#947141] hover:bg-[#7D5E34] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="py-3.5 px-7 bg-[#8C6239] hover:bg-[#724E2C] text-white font-semibold text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
                 >
                   <span>Mulai Buat Undangan</span>
                   <ArrowRight className="w-4 h-4" />
@@ -119,85 +187,87 @@ export default function LandingPage() {
 
                 <Link
                   href="/templates"
-                  className="py-3 px-6 rounded bg-[#F2EEE7] hover:bg-[#E8E2D7] text-stone-800 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                  className="py-3.5 px-7 bg-[#FFFFFF] border border-[#DFD5C7] hover:border-[#8C6239] text-[#1A1714] font-semibold text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors"
                 >
-                  <Eye className="w-4 h-4 text-stone-600" />
-                  <span>Katalog Template</span>
+                  <Eye className="w-4 h-4 text-[#8C6239]" />
+                  <span>Koleksi Edisi</span>
                 </Link>
               </div>
 
               {/* Factual assertions */}
-              <div className="pt-6 grid grid-cols-3 gap-4 text-xs text-stone-600">
+              <div className="pt-8 border-t border-[#E2DDD3] grid grid-cols-3 gap-6 text-xs text-[#6B5F52]">
                 <div>
-                  <span className="font-bold text-stone-900 block text-sm">100%</span>
-                  <span>Responsif di ponsel</span>
+                  <span className="font-bodoni font-bold text-[#1A1714] block text-lg">4 Edisi</span>
+                  <span>Karakter desain berbeda</span>
                 </div>
                 <div>
-                  <span className="font-bold text-stone-900 block text-sm">Bebas</span>
-                  <span>Nama tamu personal</span>
+                  <span className="font-bodoni font-bold text-[#1A1714] block text-lg">Massal</span>
+                  <span>Generator nama tamu</span>
                 </div>
                 <div>
-                  <span className="font-bold text-stone-900 block text-sm">Real-Time</span>
-                  <span>Data RSVP & ucapan</span>
+                  <span className="font-bodoni font-bold text-[#1A1714] block text-lg">Real-Time</span>
+                  <span>Data RSVP &amp; ucapan</span>
                 </div>
               </div>
             </div>
 
-            {/* Right Column: The Live Thing — Interactive Invitation Stationery Object */}
+            {/* Right Column: Interactive Invitation Stationery Preview */}
             <div className="lg:col-span-5 flex justify-center">
-              <div className="w-full max-w-md bg-[#F2EEE7] p-6 rounded-2xl">
-                <div className="flex items-center justify-between pb-3 mb-4">
-                  <span className="font-serif font-bold text-sm text-[#181B19]">
+              <div className="hero-stationery-parallax w-full max-w-md bg-[#F2EEE7] p-6 border border-[#DFD5C7]">
+                <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#DFD5C7]">
+                  <span className="font-bodoni font-bold text-sm text-[#1A1714]">
                     Simulasi Kartu Undangan
                   </span>
-                  <span className="text-xs text-stone-500">Ketik untuk mencoba</span>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-[#8C6239] font-semibold">
+                    Pratinjau
+                  </span>
                 </div>
 
                 {/* Input Controls */}
-                <div className="grid grid-cols-2 gap-2 mb-3">
+                <div className="grid grid-cols-2 gap-2.5 mb-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-0.5">Mempelai Pria</label>
+                    <label className="block text-[10px] uppercase tracking-wider font-semibold text-[#6B5F52] mb-1">Mempelai Pria</label>
                     <input
                       type="text"
                       value={liveGroom}
                       onChange={(e) => setLiveGroom(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded bg-white border border-[#D8D2C5] text-xs text-stone-900 focus:outline-none"
+                      className="w-full px-3 py-2 bg-white border border-[#DFD5C7] text-xs text-[#1A1714] focus:outline-none focus:border-[#8C6239]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-0.5">Mempelai Wanita</label>
+                    <label className="block text-[10px] uppercase tracking-wider font-semibold text-[#6B5F52] mb-1">Mempelai Wanita</label>
                     <input
                       type="text"
                       value={liveBride}
                       onChange={(e) => setLiveBride(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded bg-white border border-[#D8D2C5] text-xs text-stone-900 focus:outline-none"
+                      className="w-full px-3 py-2 bg-white border border-[#DFD5C7] text-xs text-[#1A1714] focus:outline-none focus:border-[#8C6239]"
                     />
                   </div>
                 </div>
 
-                <div className="mb-4">
-                  <label className="block text-[11px] font-medium text-stone-600 mb-0.5">Nama Tamu pada Amplop</label>
+                <div className="mb-5">
+                  <label className="block text-[10px] uppercase tracking-wider font-semibold text-[#6B5F52] mb-1">Nama Tamu pada Amplop</label>
                   <input
                     type="text"
                     value={liveGuest}
                     onChange={(e) => setLiveGuest(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded bg-white border border-[#D8D2C5] text-xs text-stone-900 focus:outline-none"
+                    className="w-full px-3 py-2 bg-white border border-[#DFD5C7] text-xs text-[#1A1714] focus:outline-none focus:border-[#8C6239]"
                   />
                 </div>
 
                 {/* The Physical Stationery Card */}
-                <div className="bg-[#FAF7F2] p-6 rounded-xl text-center relative overflow-hidden transition-opacity">
-                  <span className="text-[10px] uppercase tracking-wider text-[#947141] font-semibold block mb-1">
+                <div className="bg-[#FFFFFF] border border-[#DFD5C7] p-7 text-center relative">
+                  <span className="text-[10px] uppercase tracking-[0.25em] text-[#8C6239] font-semibold block mb-1.5">
                     The Wedding of
                   </span>
-                  <h2 className="text-2xl font-serif font-bold text-[#181B19] mb-2">
-                    {liveGroom || 'Pria'} & {liveBride || 'Wanita'}
+                  <h2 className="text-3xl font-bodoni font-normal text-[#1A1714] mb-1.5">
+                    {liveGroom || 'Pria'} <span className="italic text-[#8C6239]">&amp;</span> {liveBride || 'Wanita'}
                   </h2>
-                  <p className="text-xs text-stone-500 mb-5">Minggu, 20 Desember 2026</p>
+                  <p className="text-xs text-[#6B5F52] mb-5">Minggu, 20 Desember 2026</p>
 
-                  <div className="p-3 rounded bg-[#F2EEE7] text-xs mb-4">
-                    <span className="text-[11px] text-stone-500 block mb-0.5">Kepada Yth:</span>
-                    <span className="font-serif font-bold text-stone-900 text-sm block">
+                  <div className="p-3.5 bg-[#FAF7F2] border border-[#E5DDD0] text-xs mb-5">
+                    <span className="text-[10px] uppercase tracking-[0.2em] text-[#6B5F52] block mb-0.5">Kepada Yth:</span>
+                    <span className="font-bodoni font-bold text-[#1A1714] text-base block">
                       {liveGuest || 'Tamu Terhormat'}
                     </span>
                   </div>
@@ -205,10 +275,9 @@ export default function LandingPage() {
                   <button
                     type="button"
                     onClick={handleSealClick}
-                    className="w-full py-2.5 px-4 rounded bg-[#181B19] hover:bg-stone-800 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="w-full py-3 px-4 bg-[#8C6239] hover:bg-[#724E2C] text-white text-[11px] uppercase tracking-[0.2em] font-semibold cursor-pointer transition-colors"
                   >
-                    <Heart className="w-3.5 h-3.5 fill-[#D4AF37] text-[#D4AF37]" />
-                    <span>{sealOpen ? 'Amplop Terbuka (Sentuh Lagi)' : 'Buka Segel Amplop'}</span>
+                    {sealOpen ? 'Amplop Terbuka — Tutup' : 'Buka Segel Amplop'}
                   </button>
                 </div>
               </div>
@@ -234,50 +303,62 @@ export default function LandingPage() {
             {featuredTemplates.map((tpl) => (
               <div
                 key={tpl.id}
-                className="bg-[#F2EEE7] rounded-2xl overflow-hidden border border-[#E8E2D7] flex flex-col justify-between transition-colors hover:border-[#947141]"
+                className="template-card-reveal bg-[#FFFFFF] overflow-hidden border border-[#DFD5C7] flex flex-col justify-between transition-colors hover:border-[#8C6239]"
               >
-                <div className="aspect-[16/11] overflow-hidden bg-stone-200 relative">
+                <div className="aspect-[16/11] overflow-hidden bg-[#F2EEE7] relative border-b border-[#E5DDD0]">
                   <img
                     src={tpl.thumbnail_url}
                     alt={tpl.name}
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute top-3 left-3 bg-[#181B19] text-[#FAF7F2] text-[10px] font-bold px-2.5 py-1 rounded">
-                    {tpl.theme_config.layout.toUpperCase()} STYLE
+                  <div className="absolute top-3 left-3 bg-[#1A1714] text-[#FAF7F2] text-[10px] uppercase tracking-[0.18em] font-semibold px-2.5 py-1">
+                    {tpl.theme_config.layout}
                   </div>
                 </div>
 
                 <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] text-[#947141] font-semibold">
-                        Tipografi: {tpl.theme_config.fontHeading}
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[10px] uppercase tracking-[0.12em] text-[#8C6239] font-semibold">
+                        {tpl.theme_config.fontHeading}
                       </span>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#947141]/10 text-[#947141] text-[11px] font-bold">
-                        Rp {tpl.price.toLocaleString('id-ID')}
-                      </span>
+                      <div className="flex items-center gap-1.5" title="Palet Warna Asli">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-black/15 inline-block"
+                          style={{ backgroundColor: tpl.theme_config.cardBg }}
+                          title="Warna Latar"
+                        />
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-black/15 inline-block"
+                          style={{ backgroundColor: tpl.theme_config.primaryColor }}
+                          title="Warna Aksen"
+                        />
+                      </div>
                     </div>
-                    <h3 className="font-serif font-bold text-xl text-[#181B19] mb-1">
+                    <h3 className="font-bodoni font-bold text-xl text-[#1A1714] mb-1">
                       {tpl.name}
                     </h3>
-                    <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed">
+                    <p className="text-xs font-bold text-[#8C6239] mb-2">
+                      Rp {tpl.price.toLocaleString('id-ID')}
+                    </p>
+                    <p className="text-xs text-[#6B5F52] line-clamp-3 leading-relaxed">
                       {tpl.description}
                     </p>
                   </div>
 
-                  <div className="pt-3 flex items-center justify-between">
+                  <div className="pt-3 border-t border-[#E5DDD0] flex items-center justify-between">
                     <Link
                       href={`/invitation/${tpl.slug}`}
                       target="_blank"
-                      className="text-xs font-bold text-[#947141] hover:underline flex items-center gap-1.5"
+                      className="text-xs font-semibold text-[#8C6239] hover:underline flex items-center gap-1.5"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Lihat Demo (Tab Baru)</span>
+                      <span>Lihat Demo</span>
                     </Link>
 
                     <Link
                       href={`/templates`}
-                      className="text-xs font-semibold text-stone-700 hover:text-stone-900"
+                      className="text-xs font-semibold text-[#1A1714] hover:text-[#8C6239]"
                     >
                       Detail
                     </Link>
@@ -314,7 +395,7 @@ export default function LandingPage() {
               {[
                 {
                   title: 'Nama Tamu Khusus & Amplop Pembuka',
-                  desc: 'Hasilkan tautan personal untuk setiap kerabat dengan amplop pembuka bersampul resmi dan letupan konfeti perayaan.',
+                  desc: 'Hasilkan tautan personal untuk setiap kerabat dengan amplop pembuka bersampul resmi yang dapat dicetak secara massal.',
                 },
                 {
                   title: 'Musik Latar Romantis',
@@ -339,7 +420,7 @@ export default function LandingPage() {
               ].map((feat, idx) => (
                 <div
                   key={idx}
-                  className="p-6 rounded-xl bg-stone-900 space-y-2"
+                  className="feature-reveal p-6 rounded-xl bg-stone-900 space-y-2"
                 >
                   <h3 className="font-serif font-bold text-base text-white">{feat.title}</h3>
                   <p className="text-xs text-stone-400 leading-relaxed">{feat.desc}</p>
@@ -381,7 +462,7 @@ export default function LandingPage() {
             ].map((st, i) => (
               <div
                 key={i}
-                className="p-6 rounded-xl bg-[#F2EEE7] space-y-2"
+                className="step-reveal p-6 rounded-xl bg-[#F2EEE7] space-y-2"
               >
                 <h3 className="font-serif font-bold text-base text-[#181B19]">{st.title}</h3>
                 <p className="text-xs text-stone-600 leading-relaxed">{st.desc}</p>
@@ -420,11 +501,21 @@ export default function LandingPage() {
                       <ChevronDown className="w-4 h-4 text-stone-400 shrink-0" />
                     )}
                   </button>
-                  {isOpen && (
-                    <div className="px-4 pb-4 text-xs text-stone-700 leading-relaxed pt-3">
-                      {faq.a}
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="px-4 pb-4 text-xs text-stone-700 leading-relaxed pt-3 border-t border-[#E2DDD3]">
+                          {faq.a}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

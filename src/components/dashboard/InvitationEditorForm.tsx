@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Invitation, Template, EventDetail, LoveStory, BankAccount, InvitationStatus } from '@/types';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
 import { useAuth } from '@/lib/auth-context';
+import { sanitizeInput, sanitizeUrl } from '@/lib/auth-security';
 import {
   Save,
   CheckCircle,
@@ -248,20 +249,20 @@ export default function InvitationEditorForm({
     const layout = selectedTemplate?.theme_config?.layout || 'editorial';
 
     const payloadContent = {
-      groom_name: groomName || 'Mempelai Pria',
-      groom_nickname: groomNickname || 'Pria',
-      groom_father: groomFather,
-      groom_mother: groomMother,
-      groom_photo: groomPhoto,
-      groom_instagram: groomInstagram,
-      bride_name: brideName || 'Mempelai Wanita',
-      bride_nickname: brideNickname || 'Wanita',
-      bride_father: brideFather,
-      bride_mother: brideMother,
-      bride_photo: bridePhoto,
-      bride_instagram: brideInstagram,
-      quote,
-      quote_source: quoteSource,
+      groom_name: sanitizeInput(groomName, 100) || 'Mempelai Pria',
+      groom_nickname: sanitizeInput(groomNickname, 40) || 'Pria',
+      groom_father: sanitizeInput(groomFather, 100),
+      groom_mother: sanitizeInput(groomMother, 100),
+      groom_photo: sanitizeUrl(groomPhoto),
+      groom_instagram: sanitizeInput(groomInstagram, 50).replace(/^@/, ''),
+      bride_name: sanitizeInput(brideName, 100) || 'Mempelai Wanita',
+      bride_nickname: sanitizeInput(brideNickname, 40) || 'Wanita',
+      bride_father: sanitizeInput(brideFather, 100),
+      bride_mother: sanitizeInput(brideMother, 100),
+      bride_photo: sanitizeUrl(bridePhoto),
+      bride_instagram: sanitizeInput(brideInstagram, 50).replace(/^@/, ''),
+      quote: sanitizeInput(quote, 500),
+      quote_source: sanitizeInput(quoteSource, 80),
       primary_color:
         selectedTemplate?.theme_config?.primaryColor ||
         (layout === 'royal'
@@ -278,9 +279,20 @@ export default function InvitationEditorForm({
           : layout === 'botanical'
             ? 'Cormorant Garamond'
             : 'Playfair Display'),
-      music_url: musicUrl,
-      events,
-      love_stories: loveStories,
+      music_url: sanitizeUrl(musicUrl),
+      events: events.map((ev) => ({
+        ...ev,
+        title: sanitizeInput(ev.title, 80),
+        venueName: sanitizeInput(ev.venueName, 120),
+        address: sanitizeInput(ev.address, 250),
+        mapsUrl: sanitizeUrl(ev.mapsUrl),
+        notes: ev.notes ? sanitizeInput(ev.notes, 200) : undefined,
+      })),
+      love_stories: loveStories.map((ls) => ({
+        ...ls,
+        title: sanitizeInput(ls.title, 100),
+        story: sanitizeInput(ls.story, 500),
+      })),
       bank_accounts: bankAccounts,
     };
 
@@ -465,36 +477,49 @@ export default function InvitationEditorForm({
 
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-2">
-                    Pilih Desain Template
+                    {isEdit || initialTemplateId
+                      ? 'Desain Template Terpilih (Terkunci Sesuai Pembelian)'
+                      : 'Pilih Desain Template'}
                   </label>
                   <div className="grid grid-cols-2 gap-3">
-                    {templates.map((tpl) => (
-                      <div
-                        key={tpl.id}
-                        onClick={() => setTemplateId(tpl.id)}
-                        className={`p-3 rounded-2xl border-2 cursor-pointer transition ${templateId === tpl.id
-                            ? 'border-amber-800 bg-amber-50/50 shadow-sm'
-                            : 'border-stone-200 hover:border-stone-300 bg-white'
+                    {templates
+                      .filter((tpl) =>
+                        isEdit || initialTemplateId ? tpl.id === templateId : true
+                      )
+                      .map((tpl) => (
+                        <div
+                          key={tpl.id}
+                          onClick={() => {
+                            if (!isEdit && !initialTemplateId) {
+                              setTemplateId(tpl.id);
+                            }
+                          }}
+                          className={`p-3 rounded-2xl border-2 transition ${
+                            isEdit || initialTemplateId ? 'cursor-default' : 'cursor-pointer'
+                          } ${
+                            templateId === tpl.id
+                              ? 'border-amber-800 bg-amber-50/50 shadow-sm'
+                              : 'border-stone-200 hover:border-stone-300 bg-white'
                           }`}
-                      >
-                        <div className="aspect-video rounded-lg overflow-hidden bg-stone-100 mb-2">
-                          <img
-                            src={tpl.thumbnail_url}
-                            alt={tpl.name}
-                            className="w-full h-full object-cover"
-                          />
+                        >
+                          <div className="aspect-video rounded-lg overflow-hidden bg-stone-100 mb-2">
+                            <img
+                              src={tpl.thumbnail_url}
+                              alt={tpl.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <p className="text-xs font-bold text-stone-900">{tpl.name}</p>
+                            <span className="text-[10px] font-bold text-[#947141]">
+                              Rp {tpl.price.toLocaleString('id-ID')}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-stone-500 uppercase">
+                            {tpl.theme_config.layout} Layout
+                          </p>
                         </div>
-                        <div className="flex items-center justify-between mb-0.5">
-                          <p className="text-xs font-bold text-stone-900">{tpl.name}</p>
-                          <span className="text-[10px] font-bold text-[#947141]">
-                            Rp {tpl.price.toLocaleString('id-ID')}
-                          </span>
-                        </div>
-                        <p className="text-[10px] text-stone-500 uppercase">
-                          {tpl.theme_config.layout} Layout
-                        </p>
-                      </div>
-                    ))}
+                      ))}
                   </div>
                 </div>
 

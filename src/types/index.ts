@@ -172,10 +172,13 @@ export interface Payment {
   id: string;
   invitation_id: string;
   user_id: string;
+  template_id?: string;
   amount: number; // in IDR
   currency: 'IDR';
   provider: 'manual' | 'midtrans' | 'xendit';
   status: 'pending' | 'settled' | 'failed' | 'cancelled';
+  sender_name?: string;
+  proof_url?: string;
   created_at: string;
   updated_at: string;
 }
@@ -216,4 +219,20 @@ export interface PlatformStats {
   totalViews: number;
   totalPayments: number;
   totalRevenue: number;
+}
+
+export interface PlatformSettings {
+  siteName: string;
+  supportEmail: string;
+  maintenanceMode: boolean;
+  updated_at: string;
+}
+
+export interface SecurityLog {
+  id: string;
+  event: string;
+  actor_email: string;
+  severity: 'info' | 'warning' | 'critical';
+  details: string;
+  created_at: string;
 }

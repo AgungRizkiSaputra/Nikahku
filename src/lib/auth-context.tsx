@@ -26,7 +26,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const AUTH_USER_KEY = 'pwi_auth_user';
+const AUTH_USER_KEY = 'pwi_auth_user_v2';
 const CREDENTIALS_KEY = 'pwi_user_credentials';
 
 function getStoredCredentials(): Record<string, string> {
@@ -83,10 +83,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setUser(null);
           }
         } else {
-          // Default to Customer or Guest for a friendly initial experience
-          const defaultCustomer = DEMO_USERS.find((u) => u.role === 'customer') || DEMO_USERS[1];
-          setUser(defaultCustomer);
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(defaultCustomer));
+          // Unauthenticated visitors start cleanly as guest
+          const guestUser: UserProfile = {
+            id: 'guest-anon',
+            email: 'guest@mavena.id',
+            full_name: 'Pengunjung',
+            role: 'guest',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          setUser(guestUser);
         }
       }
       setIsLoading(false);
@@ -128,6 +134,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: passCheck.error };
       }
 
+      // If Supabase is configured, use real Supabase Auth
+      if (isSupabaseConfigured && supabase) {
+        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (authError || !authData.user) {
+          await storageAdapter.addSecurityLog({
+            event: 'LOGIN_FAILED',
+            actor_email: cleanEmail,
+            severity: 'warning',
+            details: 'Percobaan login Supabase gagal.',
+          });
+          setIsLoading(false);
+          return {
+            success: false,
+            error: authError?.message || 'Email atau kata sandi tidak sesuai.',
+          };
+        }
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authData.user.id)
+          .single();
+        if (profile) {
+          resetRateLimit();
+          setUser(profile);
+          setIsLoading(false);
+          return { success: true, user: profile };
+        }
+      }
+
       const users = await storageAdapter.getUsers();
       const found = users.find((u) => u.email.toLowerCase() === cleanEmail);
 
@@ -139,17 +177,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      // Verify password hash
+      // Verify password hash strictly (OWASP A02 & A07)
       const credentials = getStoredCredentials();
       const storedHash = credentials[cleanEmail];
       const providedHash = await hashPassword(password);
 
-      // Check if credentials match (support default passwords for demo users)
-      const isDefaultAdmin = cleanEmail === 'admin@pernikahan.id' && (password === 'admin123' || !storedHash);
-      const isDefaultCustomer = (cleanEmail.includes('customer') || cleanEmail.includes('calonpengantin')) && (password === 'password123' || !storedHash);
+      const isBootstrapAdmin =
+        (cleanEmail === 'admin@mavena.id' || cleanEmail === 'admin@pernikahan.id') &&
+        !storedHash &&
+        password === 'admin123';
       const isHashMatch = storedHash ? storedHash === providedHash : false;
 
-      if (!isHashMatch && !isDefaultAdmin && !isDefaultCustomer) {
+      if (!isHashMatch && !isBootstrapAdmin) {
+        await storageAdapter.addSecurityLog({
+          event: 'LOGIN_FAILED',
+          actor_email: cleanEmail,
+          severity: 'warning',
+          details: 'Percobaan login gagal: kata sandi tidak sesuai.',
+        });
         setIsLoading(false);
         return {
           success: false,
@@ -157,10 +202,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      // If user had no stored hash yet, store it now for future logins
+      // Persist hashed password on initial admin login
       if (!storedHash) {
         saveStoredCredential(cleanEmail, providedHash);
       }
+
+      await storageAdapter.addSecurityLog({
+        event: 'LOGIN_SUCCESS',
+        actor_email: cleanEmail,
+        severity: 'info',
+        details: `Login berhasil dengan role ${found.role}.`,
+      });
 
       resetRateLimit();
       setUser(found);

@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Wish } from '@/types';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
+import { sanitizeInput } from '@/lib/auth-security';
 import { MessageSquareHeart, Send, Clock } from 'lucide-react';
 
 interface WishesSectionProps {
@@ -28,15 +29,18 @@ export default function WishesSection({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!senderName.trim() || !message.trim()) return;
+    const cleanSender = sanitizeInput(senderName, 80);
+    const cleanMessage = sanitizeInput(message, 500);
+    const cleanRelation = sanitizeInput(relationship, 60) || 'Teman / Sahabat';
+    if (!cleanSender || !cleanMessage) return;
 
     setIsSubmitting(true);
     try {
       const newWish = await storageAdapter.submitWish({
         invitation_id: invitationId,
-        sender_name: senderName.trim(),
-        relationship,
-        message: message.trim(),
+        sender_name: cleanSender,
+        relationship: cleanRelation,
+        message: cleanMessage,
         is_approved: true,
       });
 
@@ -96,17 +100,17 @@ export default function WishesSection({
       case 'editorial':
       default:
         return {
-          badge: 'bg-[#F2EEE7] text-[#947141] border-[#E2DDD3] font-mono',
-          heading: 'font-bodoni text-[#181B19]',
-          desc: 'text-stone-600 font-mono',
-          card: 'bg-white border border-[#E2DDD3]',
-          input: 'border-[#E2DDD3] bg-[#FAF7F2] text-[#181B19] focus:ring-stone-400/30 font-mono',
-          btnSubmit: 'bg-[#181B19] hover:bg-[#947141] text-white font-mono',
-          itemCard: 'bg-white border border-[#E2DDD3]',
-          avatar: 'bg-[#F2EEE7] text-[#181B19] font-mono',
-          name: 'text-[#181B19] font-bodoni font-bold',
-          meta: 'text-[#947141] font-mono',
-          msg: 'text-stone-700 font-serif',
+          badge: 'bg-[#FAF7F2] text-[#8C6239] border-[#E5DDD0]',
+          heading: 'font-bodoni text-[#1A1714]',
+          desc: 'text-[#6B5F52]',
+          card: 'bg-[#FFFFFF] border border-[#E5DDD0]',
+          input: 'border-[#E5DDD0] bg-[#FAF7F2] text-[#1A1714] focus:ring-[#8C6239]/25',
+          btnSubmit: 'bg-[#8C6239] hover:bg-[#724E2C] text-white',
+          itemCard: 'bg-[#FFFFFF] border border-[#E5DDD0]',
+          avatar: 'bg-[#FAF7F2] text-[#8C6239] border border-[#E5DDD0]',
+          name: 'text-[#1A1714] font-bodoni font-bold',
+          meta: 'text-[#8C6239]',
+          msg: 'text-[#4A4239] font-serif',
         };
     }
   };

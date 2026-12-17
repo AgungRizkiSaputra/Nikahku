@@ -61,15 +61,15 @@ export default function GiftSection({ bankAccounts = [], themeStyle = 'editorial
       case 'editorial':
       default:
         return {
-          badge: 'bg-[#F2EEE7] text-[#947141] border-[#E2DDD3] font-mono',
-          heading: 'font-bodoni text-[#181B19]',
-          desc: 'text-stone-600 font-mono',
-          card: 'bg-white border border-[#E2DDD3]',
-          tag: 'bg-[#F2EEE7] text-stone-900 font-mono',
-          icon: 'text-[#947141]',
-          num: 'text-[#181B19] font-mono text-xl',
-          name: 'text-stone-600 font-mono',
-          button: 'bg-[#181B19] hover:bg-[#947141] text-white font-mono',
+          badge: 'bg-[#FAF7F2] text-[#8C6239] border-[#E5DDD0]',
+          heading: 'font-bodoni text-[#1A1714]',
+          desc: 'text-[#6B5F52]',
+          card: 'bg-[#FFFFFF] border border-[#E5DDD0]',
+          tag: 'bg-[#FAF7F2] text-[#8C6239] border border-[#E5DDD0]',
+          icon: 'text-[#8C6239]',
+          num: 'text-[#1A1714] font-bodoni text-xl',
+          name: 'text-[#6B5F52]',
+          button: 'bg-[#8C6239] hover:bg-[#724E2C] text-white',
         };
     }
   };

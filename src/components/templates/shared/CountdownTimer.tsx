@@ -44,28 +44,28 @@ export default function CountdownTimer({ targetDate, themeStyle = 'editorial' }:
     switch (themeStyle) {
       case 'botanical':
         return {
-          card: 'bg-[#E8EFE9] border-[#CCDCD0] text-[#1B291E]',
-          number: 'text-[#2C4233] font-cormorant',
-          label: 'text-[#3E5C46]',
+          card: 'bg-[#EAEFE9] border-[#C8D4C9] text-[#1D2B20]',
+          number: 'text-[#3D5A45] font-cormorant',
+          label: 'text-[#3D5A45]',
         };
       case 'royal':
         return {
-          card: 'bg-[#20130A] border-[#D4AF37]/40 text-[#F5EDE0]',
+          card: 'bg-[#1F1610] border-[#D4AF37]/40 text-[#F5EDE1]',
           number: 'text-[#D4AF37] font-cinzel',
           label: 'text-[#D4AF37]/80',
         };
       case 'celestial':
         return {
-          card: 'bg-white/[0.04] border-sky-400/30 text-white backdrop-blur-xl',
-          number: 'text-[#E6C687] font-outfit',
-          label: 'text-sky-300',
+          card: 'bg-[#111A2E]/80 border-[#E6C687]/30 text-[#F8FAFC] backdrop-blur-xl',
+          number: 'text-[#E6C687] font-playfair',
+          label: 'text-slate-300',
         };
       case 'editorial':
       default:
         return {
-          card: 'bg-[#F2EEE7] border-[#E2DDD3] text-[#181B19]',
-          number: 'text-[#181B19] font-bodoni',
-          label: 'text-stone-500 font-mono',
+          card: 'bg-[#FFFFFF] border-[#E5DDD0] text-[#1A1714]',
+          number: 'text-[#8C6239] font-bodoni',
+          label: 'text-[#6B5F52]',
         };
     }
   };

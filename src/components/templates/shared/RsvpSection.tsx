@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { RsvpAttendance } from '@/types';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
+import { sanitizeInput } from '@/lib/auth-security';
 import { CheckCircle2, Send, Users, HelpCircle, XCircle } from 'lucide-react';
-import confetti from 'canvas-confetti';
 
 interface RsvpSectionProps {
   invitationId: string;
@@ -28,25 +28,19 @@ export default function RsvpSection({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guestName.trim()) return;
+    const cleanName = sanitizeInput(guestName, 80);
+    const cleanNotes = sanitizeInput(notes, 300);
+    if (!cleanName) return;
 
     setIsSubmitting(true);
     try {
       await storageAdapter.submitRSVP({
         invitation_id: invitationId,
-        guest_name: guestName.trim(),
+        guest_name: cleanName,
         attendance,
-        guest_count: attendance === 'attending' ? Number(guestCount) : 0,
-        notes: notes.trim(),
+        guest_count: attendance === 'attending' ? Math.min(10, Math.max(1, Number(guestCount) || 1)) : 0,
+        notes: cleanNotes,
       });
-
-      if (attendance === 'attending') {
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.7 },
-        });
-      }
 
       setSubmitted(true);
       if (onSubmitted) onSubmitted();
@@ -89,12 +83,12 @@ export default function RsvpSection({
       case 'editorial':
       default:
         return {
-          badge: 'bg-[#F2EEE7] text-[#947141] border-[#E2DDD3] font-mono',
-          heading: 'font-bodoni text-[#181B19]',
-          desc: 'text-stone-600 font-mono',
-          card: 'bg-white border border-[#E2DDD3]',
-          input: 'border-[#E2DDD3] bg-[#FAF7F2] text-[#181B19] focus:ring-stone-400/30 font-mono',
-          btnSubmit: 'bg-[#181B19] hover:bg-[#947141] text-white font-mono',
+          badge: 'bg-[#FAF7F2] text-[#8C6239] border-[#E5DDD0]',
+          heading: 'font-bodoni text-[#1A1714]',
+          desc: 'text-[#6B5F52]',
+          card: 'bg-[#FFFFFF] border border-[#E5DDD0]',
+          input: 'border-[#E5DDD0] bg-[#FAF7F2] text-[#1A1714] focus:ring-[#8C6239]/25',
+          btnSubmit: 'bg-[#8C6239] hover:bg-[#724E2C] text-white',
         };
     }
   };

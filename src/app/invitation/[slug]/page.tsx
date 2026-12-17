@@ -6,7 +6,7 @@ import { storageAdapter } from '@/lib/storage/storage-adapter';
 import { Invitation } from '@/types';
 import TemplateRenderer from '@/components/templates/TemplateRenderer';
 import { useAuth } from '@/lib/auth-context';
-import { Heart, Lock, ArrowLeft, AlertCircle } from 'lucide-react';
+import { Lock, ArrowLeft, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 
 function InvitationContent() {
