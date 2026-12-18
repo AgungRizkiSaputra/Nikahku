@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { Template } from '@/types';
 import Navbar from '@/components/common/Navbar';
 import Footer from '@/components/common/Footer';
-import { ShieldCheck, CreditCard, ArrowLeft, CheckCircle, Loader2, Copy, Check, Upload, X } from 'lucide-react';
+import { ShieldCheck, CreditCard, ArrowLeft, CheckCircle, Loader2, Copy, Check, Upload, X, QrCode, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 import { sanitizeInput } from '@/lib/auth-security';
 
@@ -15,6 +15,55 @@ export const dynamic = 'force-dynamic';
 
 const SEABANK_ACCOUNT = '901172632743';
 const SEABANK_HOLDER = 'MAVENA Digital Atelier';
+
+declare global {
+  interface Window {
+    snap?: {
+      pay: (
+        token: string,
+        callbacks: {
+          onSuccess?: (result: unknown) => void;
+          onPending?: (result: unknown) => void;
+          onError?: (result: unknown) => void;
+          onClose?: () => void;
+        }
+      ) => void;
+    };
+  }
+}
+
+async function computeFileSha256(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const hashBuffer = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function loadMidtransSnapScript(isProduction: boolean): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false);
+    if (window.snap) return resolve(true);
+    const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '';
+    if (!clientKey) return resolve(false);
+
+    const existing = document.getElementById('midtrans-snap-script');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.snap)));
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.id = 'midtrans-snap-script';
+    script.src = isProduction
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    script.setAttribute('data-client-key', clientKey);
+    script.onload = () => resolve(Boolean(window.snap));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 function CheckoutContent() {
   const router = useRouter();
@@ -25,11 +74,17 @@ function CheckoutContent() {
   const [template, setTemplate] = useState<Template | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'midtrans' | 'seabank'>(
+    process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ? 'midtrans' : 'seabank'
+  );
+  const [uniqueCode] = useState<number>(() => Math.floor(101 + Math.random() * 898));
   const [senderName, setSenderName] = useState('');
   const [proofUrl, setProofUrl] = useState('');
+  const [proofHash, setProofHash] = useState('');
   const [proofFileName, setProofFileName] = useState('');
   const [copiedAcc, setCopiedAcc] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [gatewayNotice, setGatewayNotice] = useState('');
 
   useEffect(() => {
     async function loadTemplate() {
@@ -55,7 +110,7 @@ function CheckoutContent() {
     setTimeout(() => setCopiedAcc(false), 2000);
   };
 
-  const handleProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -69,13 +124,32 @@ function CheckoutContent() {
       return;
     }
 
+    // OWASP A04: Compute SHA-256 hash & block duplicate proof reuse
+    const fileHash = await computeFileSha256(file);
+    const existingPayments = await storageAdapter.getPayments();
+    const duplicate = existingPayments.find((p) => p.proof_hash && p.proof_hash === fileHash);
+    if (duplicate) {
+      setErrorMsg(
+        'Gambar bukti transfer ini sudah pernah digunakan pada transaksi lain. Mohon unggah bukti transfer terbaru.'
+      );
+      return;
+    }
+
     setErrorMsg('');
+    setProofHash(fileHash);
     setProofFileName(file.name);
 
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
+        if (img.width < 120 || img.height < 120) {
+          setErrorMsg('Resolusi gambar terlalu kecil. Unggah tangkapan layar bukti transfer yang jelas.');
+          setProofUrl('');
+          setProofHash('');
+          setProofFileName('');
+          return;
+        }
         const maxWidth = 900;
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const canvas = document.createElement('canvas');
@@ -94,9 +168,151 @@ function CheckoutContent() {
     reader.readAsDataURL(file);
   };
 
+  const notifyAdminTelegram = async (payload: {
+    paymentId: string;
+    senderName: string;
+    amount: number;
+    provider: string;
+    status: string;
+    proofUrl?: string;
+  }) => {
+    try {
+      await fetch('/api/notify/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          userEmail: user?.email,
+          templateName: template?.name,
+        }),
+      });
+    } catch {
+      // Non-blocking notification
+    }
+  };
+
+  const handleMidtransCheckout = async () => {
+    if (!template || !user) return;
+    setErrorMsg('');
+    setGatewayNotice('');
+    setProcessing(true);
+
+    try {
+      const orderId = `MVN-${Date.now()}`;
+      const res = await fetch('/api/payment/midtrans/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          amount: template.price,
+          customerName: user.full_name || user.email,
+          customerEmail: user.email,
+          templateName: template.name,
+        }),
+      });
+      const data = (await res.json()) as {
+        configured?: boolean;
+        token?: string;
+        redirect_url?: string;
+        isProduction?: boolean;
+        message?: string;
+        error?: string;
+      };
+
+      if (!data.configured) {
+        setGatewayNotice(
+          'Midtrans Sandbox belum diaktifkan di .env.local (MIDTRANS_SERVER_KEY). Silakan isi kunci Sandbox gratis dari dashboard.midtrans.com atau gunakan metode Transfer SeaBank.'
+        );
+        setProcessing(false);
+        return;
+      }
+
+      if (data.error || !data.token) {
+        setErrorMsg(data.error || 'Gagal memulai pembayaran Midtrans.');
+        setProcessing(false);
+        return;
+      }
+
+      const snapLoaded = await loadMidtransSnapScript(Boolean(data.isProduction));
+      if (snapLoaded && window.snap) {
+        window.snap.pay(data.token, {
+          onSuccess: async () => {
+            const created = await storageAdapter.createPayment({
+              invitation_id: '',
+              user_id: user.id,
+              template_id: template.id,
+              amount: template.price,
+              currency: 'IDR',
+              provider: 'midtrans',
+              status: 'settled',
+              sender_name: user.full_name || user.email,
+              gateway_order_id: orderId,
+            });
+            await storageAdapter.addSecurityLog({
+              event: 'PAYMENT_SETTLED_GATEWAY',
+              actor_email: user.email,
+              severity: 'info',
+              details: `Pembayaran otomatis Midtrans (${orderId}) untuk ${template.name} berhasil diverifikasi.`,
+            });
+            await notifyAdminTelegram({
+              paymentId: created.id,
+              senderName: user.full_name || user.email,
+              amount: template.price,
+              provider: 'midtrans',
+              status: 'settled',
+            });
+            router.push('/dashboard');
+          },
+          onPending: async () => {
+            const created = await storageAdapter.createPayment({
+              invitation_id: '',
+              user_id: user.id,
+              template_id: template.id,
+              amount: template.price,
+              currency: 'IDR',
+              provider: 'midtrans',
+              status: 'pending',
+              sender_name: user.full_name || user.email,
+              gateway_order_id: orderId,
+            });
+            await notifyAdminTelegram({
+              paymentId: created.id,
+              senderName: user.full_name || user.email,
+              amount: template.price,
+              provider: 'midtrans',
+              status: 'pending',
+            });
+            router.push('/dashboard');
+          },
+          onError: () => {
+            setErrorMsg('Pembayaran Midtrans gagal diproses. Silakan coba lagi.');
+            setProcessing(false);
+          },
+          onClose: () => {
+            setProcessing(false);
+          },
+        });
+      } else if (data.redirect_url) {
+        window.location.href = data.redirect_url;
+      } else {
+        setErrorMsg('Snap Midtrans tidak dapat dimuat. Pastikan NEXT_PUBLIC_MIDTRANS_CLIENT_KEY sudah diisi.');
+        setProcessing(false);
+      }
+    } catch (err) {
+      console.error('Midtrans checkout error:', err);
+      setErrorMsg('Terjadi kesalahan saat menghubungi Midtrans.');
+      setProcessing(false);
+    }
+  };
+
   const handlePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!template || !user) return;
+
+    if (paymentMethod === 'midtrans') {
+      await handleMidtransCheckout();
+      return;
+    }
 
     const cleanSender = sanitizeInput(senderName, 80);
     if (!cleanSender) {
@@ -111,24 +327,37 @@ function CheckoutContent() {
     setErrorMsg('');
     setProcessing(true);
 
+    const totalTransfer = template.price + uniqueCode;
+
     try {
-      await storageAdapter.createPayment({
+      const created = await storageAdapter.createPayment({
         invitation_id: '',
         user_id: user.id,
         template_id: template.id,
-        amount: template.price,
+        amount: totalTransfer,
+        unique_code: uniqueCode,
         currency: 'IDR',
         provider: 'manual',
         status: 'pending',
         sender_name: cleanSender,
         proof_url: proofUrl,
+        proof_hash: proofHash,
       });
 
       await storageAdapter.addSecurityLog({
         event: 'PAYMENT_SUBMITTED',
         actor_email: user.email,
         severity: 'info',
-        details: `Customer mengirim bukti transfer SeaBank (${SEABANK_ACCOUNT}) atas nama "${cleanSender}" sejumlah Rp ${template.price.toLocaleString('id-ID')}.`,
+        details: `Customer mengirim bukti transfer SeaBank (${SEABANK_ACCOUNT}) atas nama "${cleanSender}" sejumlah Rp ${totalTransfer.toLocaleString('id-ID')}.`,
+      });
+
+      await notifyAdminTelegram({
+        paymentId: created.id,
+        senderName: cleanSender,
+        amount: totalTransfer,
+        provider: 'manual (SeaBank)',
+        status: 'pending',
+        proofUrl,
       });
 
       router.push('/dashboard');
@@ -237,6 +466,12 @@ function CheckoutContent() {
                 <span>Buku Doa &amp; Amplop Digital</span>
                 <span className="text-emerald-700 font-medium">Termasuk</span>
               </div>
+              {paymentMethod === 'seabank' && (
+                <div className="flex justify-between">
+                  <span>Kode Unik Verifikasi Mutasi</span>
+                  <span className="font-mono font-semibold text-[#8C6239]">+ Rp {uniqueCode}</span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-[#E5DDD0] pt-4">
@@ -245,7 +480,7 @@ function CheckoutContent() {
                   Total Transfer
                 </span>
                 <span className="text-2xl font-bodoni font-bold text-[#8C6239]">
-                  Rp {template.price.toLocaleString('id-ID')}
+                  Rp {(paymentMethod === 'seabank' ? template.price + uniqueCode : template.price).toLocaleString('id-ID')}
                 </span>
               </div>
               <p className="text-[10px] text-[#6B5F52] mt-1">
@@ -255,8 +490,107 @@ function CheckoutContent() {
           </div>
         </div>
 
-        {/* SeaBank Transfer Instructions & Confirmation */}
+        {/* Payment Method Tabs & Instructions */}
         <form onSubmit={handlePayment} className="lg:col-span-3 order-1 lg:order-2 space-y-6">
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod('midtrans');
+                setErrorMsg('');
+                setGatewayNotice('');
+              }}
+              className={`p-4 border text-left transition-colors cursor-pointer ${
+                paymentMethod === 'midtrans'
+                  ? 'bg-[#1A1714] text-[#FAF7F2] border-[#1A1714]'
+                  : 'bg-white text-[#1A1714] border-[#DFD5C7] hover:border-[#8C6239]'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em]">
+                <QrCode className="w-4 h-4 text-[#C49E65]" />
+                <span>QRIS / VA Otomatis</span>
+              </div>
+              <p className={`text-[11px] mt-1 ${paymentMethod === 'midtrans' ? 'text-[#B8AFA3]' : 'text-[#6B5F52]'}`}>
+                Instan via Midtrans, tanpa unggah bukti TF
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod('seabank');
+                setErrorMsg('');
+                setGatewayNotice('');
+              }}
+              className={`p-4 border text-left transition-colors cursor-pointer ${
+                paymentMethod === 'seabank'
+                  ? 'bg-[#1A1714] text-[#FAF7F2] border-[#1A1714]'
+                  : 'bg-white text-[#1A1714] border-[#DFD5C7] hover:border-[#8C6239]'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em]">
+                <CreditCard className="w-4 h-4 text-[#C49E65]" />
+                <span>Transfer SeaBank</span>
+              </div>
+              <p className={`text-[11px] mt-1 ${paymentMethod === 'seabank' ? 'text-[#B8AFA3]' : 'text-[#6B5F52]'}`}>
+                Kode unik + bukti TF (Verifikasi Admin)
+              </p>
+            </button>
+          </div>
+
+          {paymentMethod === 'midtrans' ? (
+            <div className="bg-white border border-[#DFD5C7] p-6 sm:p-8 space-y-5">
+              <div className="flex items-center justify-between pb-4 border-b border-[#E5DDD0]">
+                <h2 className="text-sm font-bold text-[#1A1714] flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[#8C6239]" />
+                  <span>Pembayaran Otomatis — Midtrans (QRIS &amp; Virtual Account)</span>
+                </h2>
+                <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-[10px] uppercase tracking-[0.14em] font-bold text-emerald-800">
+                  Otomatis Lunas
+                </span>
+              </div>
+
+              <div className="bg-[#FAF7F2] border border-[#E5DDD0] p-5 space-y-2.5 text-xs text-[#4A4239]">
+                <p className="font-semibold text-[#1A1714]">Keunggulan Pembayaran Otomatis:</p>
+                <ul className="space-y-1.5 list-disc list-inside">
+                  <li>Mendukung QRIS (GoPay, OVO, DANA, ShopeePay, Mobile Banking) &amp; Virtual Account Bank.</li>
+                  <li>Tidak perlu mengunggah bukti transfer atau menunggu konfirmasi manual.</li>
+                  <li>Begitu pembayaran berhasil, undangan langsung aktif dan notifikasi otomatis terkirim ke Telegram Admin.</li>
+                </ul>
+              </div>
+
+              {gatewayNotice && (
+                <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>{gatewayNotice}</span>
+                </div>
+              )}
+
+              {errorMsg && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 p-3">
+                  {errorMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={processing}
+                className="w-full py-4 px-6 bg-[#8C6239] hover:bg-[#724E2C] text-white text-xs uppercase tracking-[0.18em] font-bold cursor-pointer transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {processing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Membuka Gerbang Pembayaran...</span>
+                  </>
+                ) : (
+                  <>
+                    <QrCode className="w-4 h-4" />
+                    <span>Bayar Instan Rp {template.price.toLocaleString('id-ID')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
           <div className="bg-white border border-[#DFD5C7] p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between pb-4 border-b border-[#E5DDD0]">
               <h2 className="text-sm font-bold text-[#1A1714] flex items-center gap-2">
@@ -294,9 +628,9 @@ function CheckoutContent() {
                 <span className="font-semibold text-[#1A1714]">{SEABANK_HOLDER}</span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-[#E5DDD0]">
-                <span className="text-[#6B5F52]">Nominal Transfer</span>
+                <span className="text-[#6B5F52]">Nominal Transfer (termasuk kode unik +{uniqueCode})</span>
                 <span className="font-bold text-[#8C6239] text-base">
-                  Rp {template.price.toLocaleString('id-ID')}
+                  Rp {(template.price + uniqueCode).toLocaleString('id-ID')}
                 </span>
               </div>
             </div>
@@ -344,6 +678,7 @@ function CheckoutContent() {
                       type="button"
                       onClick={() => {
                         setProofUrl('');
+                        setProofHash('');
                         setProofFileName('');
                       }}
                       className="inline-flex items-center gap-1 text-rose-700 hover:underline text-[11px] font-semibold cursor-pointer"
@@ -386,10 +721,11 @@ function CheckoutContent() {
             <div className="flex items-start gap-2.5 text-[11px] text-[#6B5F52] pt-1">
               <CheckCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <span>
-                Setelah bukti transfer dikirim, transaksi berstatus <strong>Menunggu Verifikasi Admin</strong>. Begitu Admin mengonfirmasi dana masuk ke SeaBank <strong>{SEABANK_ACCOUNT}</strong>, Anda dapat langsung membuat undangan di Dashboard.
+                Setelah bukti transfer dikirim, transaksi berstatus <strong>Menunggu Verifikasi Admin</strong> dan notifikasi langsung dikirim ke Telegram Admin. Begitu Admin mengonfirmasi dana masuk ke SeaBank <strong>{SEABANK_ACCOUNT}</strong>, Anda dapat langsung membuat undangan di Dashboard.
               </span>
             </div>
           </div>
+          )}
         </form>
       </div>
     </div>

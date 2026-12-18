@@ -96,7 +96,7 @@ export default function Footer() {
             <ul className="space-y-3 text-xs text-[#9E9488]">
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-3.5 h-3.5 text-[#C49E65] shrink-0 mt-0.5" />
-                <span>Jakarta &amp; Semarang, Indonesia</span>
+                <span>Tangerang, Indonesia</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-3.5 h-3.5 text-[#C49E65] shrink-0" />
@@ -104,7 +104,7 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="w-3.5 h-3.5 text-[#C49E65] shrink-0" />
-                <span>+62 812-3456-7890</span>
+                <span>085695869850</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <InstagramIcon className="w-3.5 h-3.5 text-[#C49E65] shrink-0" />

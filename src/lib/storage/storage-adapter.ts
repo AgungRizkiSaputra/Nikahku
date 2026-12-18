@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   siteName: 'MAVENA Digital Atelier',
   supportEmail: 'concierge@mavena.id',
   maintenanceMode: false,
+  paymentRetentionDays: 0,
   updated_at: '2026-01-01T00:00:00.000Z',
 };
 
@@ -593,6 +594,37 @@ export const storageAdapter = {
       });
     }
     return updated;
+  },
+
+  async deletePayment(id: string): Promise<boolean> {
+    const payments = await this.getPayments();
+    const filtered = payments.filter((p) => p.id !== id);
+    if (filtered.length === payments.length) return false;
+    setLocal(STORAGE_KEYS.PAYMENTS, filtered);
+    return true;
+  },
+
+  async purgeExpiredPayments(
+    retentionDays?: number
+  ): Promise<{ removedCount: number; remaining: Payment[] }> {
+    const payments = await this.getPayments();
+    const days = retentionDays ?? (await this.getSettings()).paymentRetentionDays ?? 0;
+    if (!days || days <= 0) {
+      return { removedCount: 0, remaining: payments };
+    }
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const remaining = payments.filter((p) => {
+      const ts = Math.max(
+        new Date(p.created_at).getTime() || 0,
+        new Date(p.updated_at || p.created_at).getTime() || 0
+      );
+      return ts >= cutoff;
+    });
+    const removedCount = payments.length - remaining.length;
+    if (removedCount > 0) {
+      setLocal(STORAGE_KEYS.PAYMENTS, remaining);
+    }
+    return { removedCount, remaining };
   },
 
   // ================= DELETE USER =================

@@ -17,6 +17,57 @@ export default function Navbar() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [hasInvitation, setHasInvitation] = useState(false);
+  const [activeSection, setActiveSection] = useState<'home' | 'features' | 'how-it-works' | 'faq'>('home');
+
+  useEffect(() => {
+    if (pathname !== '/') return;
+
+    const syncFromHash = () => {
+      const h = window.location.hash.replace('#', '');
+      if (h === 'features' || h === 'how-it-works' || h === 'faq') {
+        setActiveSection(h);
+      } else {
+        setActiveSection('home');
+      }
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+
+    const sectionIds = ['features', 'how-it-works', 'faq'] as const;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.id as 'features' | 'how-it-works' | 'faq';
+            setActiveSection(id);
+            return;
+          }
+        }
+        if (window.scrollY < 320) {
+          setActiveSection('home');
+        }
+      },
+      { rootMargin: '-35% 0px -45% 0px', threshold: 0.05 }
+    );
+
+    sectionIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+
+    const onScrollTop = () => {
+      if (window.scrollY < 260 && !window.location.hash) {
+        setActiveSection('home');
+      }
+    };
+    window.addEventListener('scroll', onScrollTop, { passive: true });
+
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('scroll', onScrollTop);
+      observer.disconnect();
+    };
+  }, [pathname]);
 
   useEffect(() => {
     async function checkInvitation() {
@@ -66,18 +117,22 @@ export default function Navbar() {
           {/* Desktop Navigation Links */}
           <nav className="hidden md:flex items-center gap-8">
             {[
-              { href: '/', label: 'Beranda', match: pathname === '/' },
-              { href: '/templates', label: 'Koleksi', match: pathname.startsWith('/templates') },
-              { href: '/#features', label: 'Keunggulan', match: false },
-              { href: '/#how-it-works', label: 'Alur', match: false },
-              { href: '/#faq', label: 'Pertanyaan', match: false },
+              { href: '/', label: 'Beranda', key: 'home', match: pathname === '/' && activeSection === 'home' },
+              { href: '/templates', label: 'Koleksi', key: 'templates', match: pathname.startsWith('/templates') },
+              { href: '/#features', label: 'Keunggulan', key: 'features', match: pathname === '/' && activeSection === 'features' },
+              { href: '/#how-it-works', label: 'Alur', key: 'how-it-works', match: pathname === '/' && activeSection === 'how-it-works' },
+              { href: '/#faq', label: 'Pertanyaan', key: 'faq', match: pathname === '/' && activeSection === 'faq' },
             ].map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative py-2 text-xs uppercase tracking-[0.15em] font-medium transition-colors ${
-                  item.match ? 'text-[#8C6239]' : 'text-[#4A4239] hover:text-[#8C6239]'
-                }`}
+                onClick={() => {
+                  if (item.key === 'home' || item.key === 'features' || item.key === 'how-it-works' || item.key === 'faq') {
+                    setActiveSection(item.key);
+                  }
+                }}
+                className={`relative py-2 text-xs uppercase tracking-[0.15em] font-medium transition-colors ${item.match ? 'text-[#8C6239] font-semibold' : 'text-[#4A4239] hover:text-[#8C6239]'
+                  }`}
               >
                 {item.label}
                 {item.match && (
@@ -227,80 +282,80 @@ export default function Navbar() {
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               className="md:hidden overflow-hidden bg-[#FAF7F2] border-t border-[#E2DDD3] px-4 pt-3 pb-6 space-y-3"
             >
-            <Link
-              href="/"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
-            >
-              Beranda
-            </Link>
-            <Link
-              href="/templates"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
-            >
-              Koleksi
-            </Link>
-            <Link
-              href="/#features"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
-            >
-              Keunggulan
-            </Link>
-            <Link
-              href="/#how-it-works"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
-            >
-              Alur
-            </Link>
+              <Link
+                href="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
+              >
+                Beranda
+              </Link>
+              <Link
+                href="/templates"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
+              >
+                Koleksi
+              </Link>
+              <Link
+                href="/#features"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
+              >
+                Keunggulan
+              </Link>
+              <Link
+                href="/#how-it-works"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block py-2 text-xs uppercase tracking-[0.15em] font-medium text-[#1A1714]"
+              >
+                Alur
+              </Link>
 
-            <div className="pt-3 border-t border-[#E2DDD3] flex flex-col gap-2">
-              {role === 'admin' ? (
-                <Link
-                  href="/admin"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2.5 px-4 bg-[#1A1714] text-white text-center text-xs uppercase tracking-[0.15em] font-semibold"
-                >
-                  Admin Panel
-                </Link>
-              ) : role === 'customer' ? (
-                <>
+              <div className="pt-3 border-t border-[#E2DDD3] flex flex-col gap-2">
+                {role === 'admin' ? (
                   <Link
-                    href="/dashboard"
+                    href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="w-full py-2.5 px-4 border border-[#DFD5C7] bg-white text-[#1A1714] text-center text-xs font-semibold"
+                    className="w-full py-2.5 px-4 bg-[#1A1714] text-white text-center text-xs uppercase tracking-[0.15em] font-semibold"
                   >
-                    Dashboard Saya
+                    Admin Panel
                   </Link>
-                  {!hasInvitation && (
+                ) : role === 'customer' ? (
+                  <>
                     <Link
-                      href="/templates"
+                      href="/dashboard"
                       onClick={() => setMobileMenuOpen(false)}
-                      className="w-full py-2.5 px-4 bg-[#8C6239] text-white text-center text-xs font-semibold"
+                      className="w-full py-2.5 px-4 border border-[#DFD5C7] bg-white text-[#1A1714] text-center text-xs font-semibold"
                     >
-                      Buat Undangan Baru
+                      Dashboard Saya
                     </Link>
-                  )}
-                </>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => openAuth('login')}
-                    className="py-2.5 px-4 border border-[#DFD5C7] bg-white text-[#1A1714] text-xs font-semibold cursor-pointer"
-                  >
-                    Masuk
-                  </button>
-                  <button
-                    onClick={() => openAuth('register')}
-                    className="py-2.5 px-4 bg-[#1A1714] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Daftar
-                  </button>
-                </div>
-              )}
-            </div>
+                    {!hasInvitation && (
+                      <Link
+                        href="/templates"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="w-full py-2.5 px-4 bg-[#8C6239] text-white text-center text-xs font-semibold"
+                      >
+                        Buat Undangan Baru
+                      </Link>
+                    )}
+                  </>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => openAuth('login')}
+                      className="py-2.5 px-4 border border-[#DFD5C7] bg-white text-[#1A1714] text-xs font-semibold cursor-pointer"
+                    >
+                      Masuk
+                    </button>
+                    <button
+                      onClick={() => openAuth('register')}
+                      className="py-2.5 px-4 bg-[#1A1714] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Daftar
+                    </button>
+                  </div>
+                )}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

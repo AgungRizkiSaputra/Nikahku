@@ -13,8 +13,16 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Eye,
-  ChevronDown,
-  ChevronUp,
+  Plus,
+  Minus,
+  MailOpen,
+  Music,
+  MapPin,
+  CheckCircle2,
+  Gift,
+  Share2,
+  Phone,
+  Mail,
 } from 'lucide-react';
 import Link from 'next/link';
 import AuthModal from '@/components/auth/AuthModal';
@@ -97,14 +105,30 @@ export default function LandingPage() {
           y: 22,
           opacity: 0,
           duration: 0.65,
-          stagger: 0.1,
+          stagger: 0.12,
           ease: 'power2.out',
           scrollTrigger: {
             trigger: '#how-it-works',
-            start: 'top 80%',
+            start: 'top 78%',
             once: true,
           },
         });
+
+        const pathEl = document.querySelector('.roadmap-svg-path') as SVGPathElement | null;
+        if (pathEl) {
+          const totalLen = pathEl.getTotalLength();
+          gsap.set(pathEl, { strokeDasharray: totalLen, strokeDashoffset: totalLen });
+          gsap.to(pathEl, {
+            strokeDashoffset: 0,
+            duration: 1.5,
+            ease: 'power2.inOut',
+            scrollTrigger: {
+              trigger: '#how-it-works',
+              start: 'top 75%',
+              once: true,
+            },
+          });
+        }
       }, mainRef);
 
       return () => ctx.revert();
@@ -379,146 +403,292 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* FEATURES: Capabilities as an editorial menu */}
-        <section id="features" className="py-20 bg-[#181B19] text-[#FAF7F2] px-4 sm:px-6 lg:px-8">
-          <div className="max-w-7xl mx-auto space-y-12">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="text-3xl sm:text-4xl font-serif font-bold text-white">
-                Kelengkapan Fitur Undangan
-              </h2>
-              <p className="text-stone-400 text-sm">
-                Dirancang untuk memudahkan pasangan pengantin dan memberikan kenyamanan membaca bagi para tamu.
+        {/* FEATURES: MAVENΑ Luxury Atelier Capabilities */}
+        <section id="features" className="py-24 bg-[#1A1714] text-[#FAF7F2] px-4 sm:px-6 lg:px-8 border-y border-[#2E2924]">
+          <div className="max-w-7xl mx-auto space-y-14">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end pb-10 border-b border-[#2E2924]">
+              <div className="lg:col-span-7 space-y-3">
+                <span className="text-[10px] uppercase tracking-[0.35em] text-[#C49E65] font-semibold block">
+                  Atelier Standards
+                </span>
+                <h2 className="text-3xl sm:text-5xl font-bodoni font-normal text-[#FAF7F2] leading-tight">
+                  Kelengkapan Fitur Undangan
+                </h2>
+              </div>
+              <p className="lg:col-span-5 text-[#B8AFA3] text-xs sm:text-sm leading-relaxed">
+                Setiap detail dirancang untuk memudahkan calon pengantin dalam mengelola tamu dan menghadirkan pengalaman membaca yang berkelas bagi seluruh kerabat.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px bg-[#2E2924] border border-[#2E2924]">
               {[
                 {
-                  title: 'Nama Tamu Khusus & Amplop Pembuka',
-                  desc: 'Hasilkan tautan personal untuk setiap kerabat dengan amplop pembuka bersampul resmi yang dapat dicetak secara massal.',
+                  num: '01',
+                  icon: <MailOpen className="w-5 h-5 text-[#C49E65]" />,
+                  title: 'Amplop Nama Tamu Personal',
+                  desc: 'Hasilkan tautan unik untuk setiap kerabat dengan nama tamu tersemat rapi pada sampul undangan, mendukung impor daftar massal.',
                 },
                 {
-                  title: 'Musik Latar Romantis',
-                  desc: 'Audio romantis mengalun otomatis dengan tombol kendali putar atau jeda yang ramah pengguna.',
+                  num: '02',
+                  icon: <Music className="w-5 h-5 text-[#C49E65]" />,
+                  title: 'Musik Pengiring Otomatis',
+                  desc: 'Melodi romantis mengalun halus begitu amplop dibuka, lengkap dengan kendali putar dan jeda yang nyaman di semua perangkat.',
                 },
                 {
-                  title: 'Panduan Lokasi Google Maps',
-                  desc: 'Arahkan para tamu langsung ke lokasi akad dan resepsi dengan satu sentuhan navigasi akurat.',
+                  num: '03',
+                  icon: <MapPin className="w-5 h-5 text-[#C49E65]" />,
+                  title: 'Navigasi Lokasi Akurat',
+                  desc: 'Arahkan para tamu langsung menuju lokasi akad dan resepsi melalui integrasi Google Maps satu sentuhan.',
                 },
                 {
+                  num: '04',
+                  icon: <CheckCircle2 className="w-5 h-5 text-[#C49E65]" />,
                   title: 'Konfirmasi Kehadiran (RSVP)',
-                  desc: 'Pantau data kepastian jumlah tamu yang hadir secara langsung guna mempermudah estimasi katering.',
+                  desc: 'Pantau kepastian jumlah tamu yang hadir secara real-time di dashboard untuk mempermudah persiapan jamuan.',
                 },
                 {
+                  num: '05',
+                  icon: <Gift className="w-5 h-5 text-[#C49E65]" />,
                   title: 'Amplop Digital & Rekening Hadiah',
-                  desc: 'Sediakan kemudahan tanda kasih melalui rekening bank dengan fitur salin nomor satu sentuhan serta kode QRIS.',
+                  desc: 'Sediakan informasi rekening tanda kasih dengan fitur salin nomor rekening satu sentuhan beserta dukungan QRIS.',
                 },
                 {
-                  title: 'Generator Teks Pesan WhatsApp',
-                  desc: 'Format pesan salam undangan resmi terisi otomatis dengan nama tamu yang dituju siap kirim.',
+                  num: '06',
+                  icon: <Share2 className="w-5 h-5 text-[#C49E65]" />,
+                  title: 'Generator Pesan WhatsApp',
+                  desc: 'Susun kata pengantar resmi maupun santai dengan nama tamu dan tautan undangan terisi otomatis siap kirim.',
                 },
-              ].map((feat, idx) => (
+              ].map((feat) => (
                 <div
-                  key={idx}
-                  className="feature-reveal p-6 rounded-xl bg-stone-900 space-y-2"
+                  key={feat.num}
+                  className="feature-reveal group bg-[#1A1714] hover:bg-[#221E1A] p-8 sm:p-10 space-y-5 transition-colors duration-300"
                 >
-                  <h3 className="font-serif font-bold text-base text-white">{feat.title}</h3>
-                  <p className="text-xs text-stone-400 leading-relaxed">{feat.desc}</p>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bodoni text-2xl italic text-[#C49E65]">{feat.num}</span>
+                    <div className="w-10 h-10 border border-[#2E2924] group-hover:border-[#C49E65]/50 flex items-center justify-center transition-colors">
+                      {feat.icon}
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    <h3 className="font-bodoni font-bold text-xl text-[#FAF7F2] group-hover:text-[#C49E65] transition-colors">
+                      {feat.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#9E9488] leading-relaxed">{feat.desc}</p>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* HOW IT WORKS: Sequential flow without decorative numbers */}
-        <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-          <div className="max-w-2xl mb-12">
-            <h2 className="text-3xl sm:text-4xl font-serif font-bold text-[#181B19] mb-3">
+        {/* HOW IT WORKS: Winding Journey Map */}
+        <section id="how-it-works" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+          <div className="max-w-2xl mb-16 space-y-3">
+            <span className="text-[10px] uppercase tracking-[0.35em] text-[#8C6239] font-semibold block">
+              Peta Perjalanan
+            </span>
+            <h2 className="text-3xl sm:text-5xl font-bodoni font-normal text-[#1A1714] leading-tight">
               Alur Penerbitan Undangan
             </h2>
-            <p className="text-stone-600 text-sm leading-relaxed">
-              Dari memilih desain hingga menyebarkan undangan ke seluruh kerabat dalam hitungan menit.
+            <p className="text-[#4A4239] text-sm sm:text-base leading-relaxed">
+              Ikuti alur terstruktur dari pemilihan edisi hingga penyebaran undangan kepada seluruh tamu kehormatan Anda.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {/* Desktop Winding S-Curve Map */}
+          <div className="hidden lg:block relative py-6">
+            {/* Winding SVG Path connecting 4 staggered stations */}
+            <svg
+              viewBox="0 0 1200 420"
+              fill="none"
+              className="w-full h-[420px] pointer-events-none"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              {/* Subtle dashed base track */}
+              <path
+                d="M 150 95 C 330 95, 310 295, 450 295 C 590 295, 610 95, 750 95 C 890 95, 870 295, 1050 295"
+                stroke="#DFD5C7"
+                strokeWidth="2"
+                strokeDasharray="6 6"
+              />
+              {/* Animated bronze solid winding line */}
+              <path
+                d="M 150 95 C 330 95, 310 295, 450 295 C 590 295, 610 95, 750 95 C 890 95, 870 295, 1050 295"
+                stroke="#8C6239"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                className="roadmap-svg-path"
+              />
+            </svg>
+
+            <div className="grid grid-cols-4 gap-6 -mt-[420px] relative z-10 min-h-[420px]">
+              {[
+                {
+                  num: '01',
+                  tag: 'Koleksi & Checkout',
+                  title: 'Pilih Edisi & Transfer SeaBank',
+                  desc: 'Pilih salah satu dari 4 desain eksklusif, transfer ke SeaBank 901172632743, lalu unggah bukti transfer.',
+                  offset: 'mt-0',
+                },
+                {
+                  num: '02',
+                  tag: 'Verifikasi',
+                  title: 'Konfirmasi Admin Atelier',
+                  desc: 'Tim Admin memverifikasi mutasi masuk dan mengaktifkan akses editor undangan Anda secara otomatis.',
+                  offset: 'mt-44',
+                },
+                {
+                  num: '03',
+                  tag: 'Personalisasi',
+                  title: 'Isi Data & Daftar Tamu',
+                  desc: 'Lengkapi profil mempelai, jadwal acara, galeri foto, serta tempel daftar banyak nama tamu sekaligus.',
+                  offset: 'mt-0',
+                },
+                {
+                  num: '04',
+                  tag: 'Publikasi',
+                  title: 'Terbitkan & Sebarkan',
+                  desc: 'Publikasikan undangan ke tautan resmi Anda dan kirim undangan personal beserta salam WhatsApp.',
+                  offset: 'mt-44',
+                },
+              ].map((st) => (
+                <div key={st.num} className={`step-reveal ${st.offset}`}>
+                  <div className="bg-white border border-[#DFD5C7] hover:border-[#8C6239] p-6 shadow-sm transition-colors space-y-3">
+                    <div className="flex items-center justify-between border-b border-[#E5DDD0] pb-3">
+                      <span className="w-8 h-8 bg-[#8C6239] text-white font-bodoni font-bold text-sm flex items-center justify-center">
+                        {st.num}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-[0.18em] text-[#8C6239] font-semibold">
+                        {st.tag}
+                      </span>
+                    </div>
+                    <h3 className="font-bodoni font-bold text-lg text-[#1A1714] leading-snug">
+                      {st.title}
+                    </h3>
+                    <p className="text-xs text-[#6B5F52] leading-relaxed">{st.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Mobile / Tablet Vertical Connected Route */}
+          <div className="lg:hidden relative pl-8 space-y-6 before:content-[''] before:absolute before:left-3 before:top-4 before:bottom-4 before:w-[2px] before:bg-[#DFD5C7]">
             {[
               {
-                title: 'Pilih Template Desain',
-                desc: 'Pilih salah satu dari 4 gaya tipografi dan tata letak yang paling mewakili konsep pernikahan Anda.',
+                num: '01',
+                tag: 'Koleksi & Checkout',
+                title: 'Pilih Edisi & Transfer SeaBank',
+                desc: 'Pilih salah satu dari 4 desain eksklusif, transfer ke SeaBank 901172632743, lalu unggah bukti transfer.',
               },
               {
-                title: 'Lengkapi Data Acara',
-                desc: 'Tulis biodata mempelai, jadwal akad dan resepsi, cerita perjalanan cinta, dan rekening tanda kasih.',
+                num: '02',
+                tag: 'Verifikasi',
+                title: 'Konfirmasi Admin Atelier',
+                desc: 'Tim Admin memverifikasi mutasi masuk dan mengaktifkan akses editor undangan Anda secara otomatis.',
               },
               {
-                title: 'Periksa di Simulator',
-                desc: 'Lihat simulasi langsung di layar ponsel dan simpan draf hingga seluruh detail terisi sempurna.',
+                num: '03',
+                tag: 'Personalisasi',
+                title: 'Isi Data & Daftar Tamu',
+                desc: 'Lengkapi profil mempelai, jadwal acara, galeri foto, serta tempel daftar banyak nama tamu sekaligus.',
               },
               {
-                title: 'Publikasi dan Sebarkan',
-                desc: 'Terbitkan undangan ke URL unik dan sebar tautan ke keluarga serta sahabat melalui pesan WhatsApp.',
+                num: '04',
+                tag: 'Publikasi',
+                title: 'Terbitkan & Sebarkan',
+                desc: 'Publikasikan undangan ke tautan resmi Anda dan kirim undangan personal beserta salam WhatsApp.',
               },
-            ].map((st, i) => (
-              <div
-                key={i}
-                className="step-reveal p-6 rounded-xl bg-[#F2EEE7] space-y-2"
-              >
-                <h3 className="font-serif font-bold text-base text-[#181B19]">{st.title}</h3>
-                <p className="text-xs text-stone-600 leading-relaxed">{st.desc}</p>
+            ].map((st) => (
+              <div key={st.num} className="step-reveal relative bg-white border border-[#DFD5C7] p-6 space-y-2">
+                <span className="absolute -left-[29px] top-6 w-6 h-6 bg-[#8C6239] text-white font-bodoni text-xs font-bold flex items-center justify-center">
+                  {st.num}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-[#8C6239] font-semibold block">
+                  {st.tag}
+                </span>
+                <h3 className="font-bodoni font-bold text-lg text-[#1A1714]">{st.title}</h3>
+                <p className="text-xs text-[#6B5F52] leading-relaxed">{st.desc}</p>
               </div>
             ))}
           </div>
         </section>
 
-        {/* FAQ SECTION */}
-        <section id="faq" className="py-20 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto">
-          <div className="mb-10">
-            <h2 className="text-3xl font-serif font-bold text-[#181B19] mb-2">
-              Pertanyaan yang Kerap Diajukan
-            </h2>
-            <p className="text-xs text-stone-600">
-              Informasi teknis dan panduan penggunaan platform undangan digital.
-            </p>
-          </div>
+        {/* FAQ SECTION: 2-Column Editorial Concierge */}
+        <section id="faq" className="py-24 px-4 sm:px-6 lg:px-8 border-t border-[#E2DDD3] bg-[#FFFFFF]">
+          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+            {/* Left Sticky Concierge Intro */}
+            <div className="lg:col-span-5 lg:sticky lg:top-28 space-y-5">
+              <span className="text-[10px] uppercase tracking-[0.35em] text-[#8C6239] font-semibold block">
+                Concierge &amp; Bantuan
+              </span>
+              <h2 className="text-3xl sm:text-5xl font-bodoni font-normal text-[#1A1714] leading-tight">
+                Pertanyaan yang Kerap Diajukan
+              </h2>
+              <p className="text-sm text-[#6B5F52] leading-relaxed max-w-md">
+                Informasi teknis mengenai alur pembayaran, kustomisasi undangan, serta panduan pengiriman tautan tamu.
+              </p>
 
-          <div className="space-y-3">
-            {faqs.map((faq, index) => {
-              const isOpen = openFaqIndex === index;
-              return (
-                <div
-                  key={index}
-                  className="rounded-xl bg-[#F2EEE7] overflow-hidden"
-                >
-                  <button
-                    onClick={() => setOpenFaqIndex(isOpen ? null : index)}
-                    className="w-full p-4 text-left flex items-center justify-between gap-4 font-serif font-bold text-[#181B19] text-sm cursor-pointer"
-                  >
-                    <span>{faq.q}</span>
-                    {isOpen ? (
-                      <ChevronUp className="w-4 h-4 text-[#947141] shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <div className="px-4 pb-4 text-xs text-stone-700 leading-relaxed pt-3 border-t border-[#E2DDD3]">
-                          {faq.a}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+              <div className="p-6 bg-[#FAF7F2] border border-[#DFD5C7] space-y-3 max-w-sm">
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[#8C6239] font-bold">
+                  Butuh Bantuan Langsung?
+                </p>
+                <div className="space-y-2 text-xs text-[#4A4239]">
+                  <p className="flex items-center gap-2">
+                    <Phone className="w-3.5 h-3.5 text-[#8C6239]" />
+                    <span>085695869850</span>
+                  </p>
+                  <p className="flex items-center gap-2">
+                    <Mail className="w-3.5 h-3.5 text-[#8C6239]" />
+                    <span>concierge@mavena.id</span>
+                  </p>
                 </div>
-              );
-            })}
+              </div>
+            </div>
+
+            {/* Right Accordion Items */}
+            <div className="lg:col-span-7 divide-y divide-[#DFD5C7] border-y border-[#DFD5C7]">
+              {faqs.map((faq, index) => {
+                const isOpen = openFaqIndex === index;
+                return (
+                  <div key={index} className="bg-white">
+                    <button
+                      onClick={() => setOpenFaqIndex(isOpen ? null : index)}
+                      className="w-full py-6 px-2 text-left flex items-start justify-between gap-6 cursor-pointer group"
+                    >
+                      <div className="flex items-baseline gap-4">
+                        <span className="font-bodoni italic text-lg text-[#8C6239] shrink-0">
+                          0{index + 1}
+                        </span>
+                        <span className="font-bodoni font-bold text-lg text-[#1A1714] group-hover:text-[#8C6239] transition-colors">
+                          {faq.q}
+                        </span>
+                      </div>
+                      <span className="w-8 h-8 border border-[#DFD5C7] group-hover:border-[#8C6239] flex items-center justify-center shrink-0 text-[#8C6239] transition-colors mt-0.5">
+                        {isOpen ? <Minus className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                      </span>
+                    </button>
+
+                    <AnimatePresence initial={false}>
+                      {isOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                          className="overflow-hidden"
+                        >
+                          <div className="pb-6 pl-10 pr-4 text-sm text-[#4A4239] leading-relaxed">
+                            {faq.a}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 

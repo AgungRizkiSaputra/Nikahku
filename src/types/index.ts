@@ -174,11 +174,14 @@ export interface Payment {
   user_id: string;
   template_id?: string;
   amount: number; // in IDR
+  unique_code?: number;
   currency: 'IDR';
   provider: 'manual' | 'midtrans' | 'xendit';
   status: 'pending' | 'settled' | 'failed' | 'cancelled';
   sender_name?: string;
   proof_url?: string;
+  proof_hash?: string;
+  gateway_order_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -225,6 +228,8 @@ export interface PlatformSettings {
   siteName: string;
   supportEmail: string;
   maintenanceMode: boolean;
+  /** Auto-delete retention window in days for payment records (0 = disabled). */
+  paymentRetentionDays?: 0 | 7 | 30 | 90;
   updated_at: string;
 }
 

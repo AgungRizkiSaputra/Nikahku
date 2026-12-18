@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '@/lib/auth-context';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
+import { AdminWavyChart } from '@/components/admin/AdminWavyChart';
 import {
   Template,
   TemplateCategory,
@@ -40,6 +41,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -103,6 +105,8 @@ export default function AdminDashboardPage() {
   const [siteName, setSiteName] = useState('MAVENA Digital Atelier');
   const [supportEmail, setSupportEmail] = useState('concierge@mavena.id');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [paymentRetentionDays, setPaymentRetentionDays] = useState<0 | 7 | 30 | 90>(0);
+  const [purgeNotice, setPurgeNotice] = useState<string | null>(null);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
   useEffect(() => {
@@ -118,16 +122,41 @@ export default function AdminDashboardPage() {
           storageAdapter.getSettings(),
           storageAdapter.getSecurityLogs(),
         ]);
-        setStats(statsData);
+
+        const retention = savedSettings.paymentRetentionDays ?? 0;
+        let finalPayments = pays;
+        let finalStats = statsData;
+        let finalLogs = secLogs;
+
+        if (retention > 0) {
+          const purgeResult = await storageAdapter.purgeExpiredPayments(retention);
+          if (purgeResult.removedCount > 0) {
+            finalPayments = purgeResult.remaining;
+            finalStats = await storageAdapter.getPlatformStats();
+            const purgeLog = await storageAdapter.addSecurityLog({
+              event: 'PAYMENTS_AUTO_PURGED',
+              actor_email: 'system',
+              severity: 'info',
+              details: `${purgeResult.removedCount} transaksi pembayaran lebih lama dari ${retention} hari dihapus otomatis.`,
+            });
+            finalLogs = [purgeLog, ...secLogs];
+            setPurgeNotice(
+              `${purgeResult.removedCount} riwayat pembayaran (> ${retention} hari) telah dihapus otomatis.`
+            );
+          }
+        }
+
+        setStats(finalStats);
         setTemplates(tpls);
         setCategories(cats);
         setUsersList(users);
         setInvitationsList(invs);
-        setPaymentsList(pays);
-        setSecurityLogs(secLogs);
+        setPaymentsList(finalPayments);
+        setSecurityLogs(finalLogs);
         setSiteName(savedSettings.siteName);
         setSupportEmail(savedSettings.supportEmail);
         setMaintenanceMode(savedSettings.maintenanceMode);
+        setPaymentRetentionDays(retention);
         if (cats.length > 0) setTplCategory(cats[0].id);
       } catch (err) {
         console.error('Error loading admin data:', err);
@@ -323,12 +352,70 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleDeletePayment = async (paymentId: string) => {
+    if (!confirm(`Hapus riwayat pembayaran "${paymentId}"? Tindakan ini tidak dapat dibatalkan.`)) {
+      return;
+    }
+    const success = await storageAdapter.deletePayment(paymentId);
+    if (success) {
+      setPaymentsList((prev) => prev.filter((p) => p.id !== paymentId));
+      const [newStats, log] = await Promise.all([
+        storageAdapter.getPlatformStats(),
+        storageAdapter.addSecurityLog({
+          event: 'PAYMENT_DELETED',
+          actor_email: user?.email || 'admin',
+          severity: 'warning',
+          details: `Riwayat pembayaran ${paymentId} dihapus oleh admin`,
+        }),
+      ]);
+      setStats(newStats);
+      setSecurityLogs((prev) => [log, ...prev]);
+    }
+  };
+
+  const handleRetentionChange = async (days: 0 | 7 | 30 | 90) => {
+    setPaymentRetentionDays(days);
+    await storageAdapter.saveSettings({
+      siteName,
+      supportEmail,
+      maintenanceMode,
+      paymentRetentionDays: days,
+    });
+    if (days > 0) {
+      const { removedCount, remaining } = await storageAdapter.purgeExpiredPayments(days);
+      setPaymentsList(remaining);
+      const newStats = await storageAdapter.getPlatformStats();
+      setStats(newStats);
+      setPurgeNotice(
+        removedCount > 0
+          ? `Aturan aktif (${days} hari). ${removedCount} transaksi lama langsung dibersihkan.`
+          : `Auto-hapus aktif: transaksi lebih lama dari ${days} hari akan dihapus otomatis.`
+      );
+    } else {
+      setPurgeNotice('Auto-hapus pembayaran dinonaktifkan.');
+    }
+  };
+
+  const handleRunManualPurge = async () => {
+    if (paymentRetentionDays <= 0) return;
+    const { removedCount, remaining } = await storageAdapter.purgeExpiredPayments(paymentRetentionDays);
+    setPaymentsList(remaining);
+    const newStats = await storageAdapter.getPlatformStats();
+    setStats(newStats);
+    setPurgeNotice(
+      removedCount > 0
+        ? `${removedCount} transaksi (> ${paymentRetentionDays} hari) berhasil dihapus.`
+        : `Tidak ada transaksi yang lebih lama dari ${paymentRetentionDays} hari.`
+    );
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     await storageAdapter.saveSettings({
       siteName,
       supportEmail,
       maintenanceMode,
+      paymentRetentionDays,
     });
     const log = await storageAdapter.addSecurityLog({
       event: 'SETTINGS_UPDATED',
@@ -649,6 +736,9 @@ export default function AdminDashboardPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* Wavy Spline Chart */}
+                <AdminWavyChart payments={paymentsList} invitations={invitationsList} />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="p-6 bg-white border border-[#DFD5C7] space-y-4">
@@ -999,15 +1089,60 @@ export default function AdminDashboardPage() {
                 transition={{ duration: 0.25 }}
                 className="bg-white p-6 sm:p-8 border border-[#DFD5C7] space-y-6"
               >
-                <div className="pb-5 border-b border-[#E5DDD0]">
-                  <h2 className="text-xl font-bodoni font-bold text-[#1A1714] flex items-center gap-2">
-                    <CreditCard className="w-5 h-5 text-[#8C6239]" />
-                    <span>Daftar Pembayaran</span>
-                  </h2>
-                  <p className="text-xs text-[#6B5F52] mt-0.5">
-                    Semua transaksi pembayaran dari customer.
-                  </p>
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#E5DDD0]">
+                  <div>
+                    <h2 className="text-xl font-bodoni font-bold text-[#1A1714] flex items-center gap-2">
+                      <CreditCard className="w-5 h-5 text-[#8C6239]" />
+                      <span>Daftar Pembayaran</span>
+                    </h2>
+                    <p className="text-xs text-[#6B5F52] mt-0.5">
+                      Semua transaksi pembayaran dari customer, verifikasi bukti transfer, dan pembersihan riwayat.
+                    </p>
+                  </div>
+
+                  {/* Auto-Delete Retention Control */}
+                  <div className="flex flex-wrap items-center gap-2 bg-[#FAF7F2] p-2.5 border border-[#E5DDD0]">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4A4239] px-1">
+                      <Clock className="w-3.5 h-3.5 text-[#8C6239]" />
+                      <span>Auto-Hapus:</span>
+                    </div>
+                    <select
+                      value={paymentRetentionDays}
+                      onChange={(e) =>
+                        handleRetentionChange(Number(e.target.value) as 0 | 7 | 30 | 90)
+                      }
+                      aria-label="Jadwal Auto-Hapus Pembayaran"
+                      className="px-2.5 py-1.5 bg-white border border-[#DFD5C7] text-xs text-[#1A1714] focus:outline-none focus:border-[#8C6239]"
+                    >
+                      <option value={0}>Nonaktif</option>
+                      <option value={7}>7 Hari (1 Minggu)</option>
+                      <option value={30}>30 Hari (1 Bulan)</option>
+                      <option value={90}>90 Hari (3 Bulan)</option>
+                    </select>
+                    {paymentRetentionDays > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRunManualPurge}
+                        className="px-3 py-1.5 bg-[#1A1714] hover:bg-[#3A322B] text-[#FAF7F2] text-[10px] uppercase tracking-[0.12em] font-semibold cursor-pointer transition-colors"
+                      >
+                        Bersihkan Sekarang
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {purgeNotice && (
+                  <div className="p-3 bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
+                    <span>{purgeNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setPurgeNotice(null)}
+                      className="text-[10px] uppercase tracking-[0.14em] font-semibold hover:underline cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex flex-col sm:flex-row items-center gap-3 bg-[#FAF7F2] p-3 border border-[#E5DDD0]">
                   <div className="relative flex-1 w-full">
@@ -1125,6 +1260,15 @@ export default function AdminDashboardPage() {
                                     Batalkan
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePayment(pay.id)}
+                                  title="Hapus riwayat pembayaran"
+                                  className="px-2.5 py-1 bg-white border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Hapus</span>
+                                </button>
                               </td>
                             </tr>
                           ))}
