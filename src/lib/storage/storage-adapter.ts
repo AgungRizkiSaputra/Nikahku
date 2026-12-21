@@ -104,7 +104,12 @@ export const storageAdapter = {
       let query = supabase.from('templates').select('*');
       if (onlyActive) query = query.eq('is_active', true);
       const { data, error } = await query.order('created_at', { ascending: false });
-      if (!error && data && data.length > 0) return data;
+      if (!error && data && data.length > 0) {
+        return (data as Template[]).map((t) => ({
+          ...t,
+          price: typeof t.price === 'number' ? t.price : 150000,
+        }));
+      }
     }
     const local = getLocal<Template[]>(STORAGE_KEYS.TEMPLATES, memoryTemplates);
     if (!local.length) {
@@ -553,10 +558,29 @@ export const storageAdapter = {
 
   // ================= PAYMENTS =================
   async getPayments(): Promise<Payment[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('payments')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        const rows = data as Payment[];
+        setLocal(STORAGE_KEYS.PAYMENTS, rows);
+        return rows;
+      }
+    }
     return getLocal<Payment[]>(STORAGE_KEYS.PAYMENTS, []);
   },
 
   async getPaymentById(id: string): Promise<Payment | null> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('id', id)
+        .single();
+      if (!error && data) return data as Payment;
+    }
     const payments = await this.getPayments();
     return payments.find((p) => p.id === id) || null;
   },
@@ -568,6 +592,19 @@ export const storageAdapter = {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
+    if (isSupabaseConfigured && supabase) {
+      const { data: inserted, error } = await supabase
+        .from('payments')
+        .insert(newPayment)
+        .select()
+        .single();
+      if (!error && inserted) {
+        const row = inserted as Payment;
+        const local = getLocal<Payment[]>(STORAGE_KEYS.PAYMENTS, []);
+        setLocal(STORAGE_KEYS.PAYMENTS, [row, ...local.filter((p) => p.id !== row.id)]);
+        return row;
+      }
+    }
     const payments = await this.getPayments();
     const updated = [newPayment, ...payments];
     setLocal(STORAGE_KEYS.PAYMENTS, updated);
@@ -575,15 +612,37 @@ export const storageAdapter = {
   },
 
   async updatePayment(id: string, updates: Partial<Payment>): Promise<Payment | null> {
-    const payments = await this.getPayments();
+    const updatedAt = new Date().toISOString();
+    let updated: Payment | null = null;
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('payments')
+        .update({ ...updates, updated_at: updatedAt })
+        .eq('id', id)
+        .select()
+        .single();
+      if (!error && data) {
+        updated = data as Payment;
+      }
+    }
+
+    const payments = getLocal<Payment[]>(STORAGE_KEYS.PAYMENTS, []);
     const index = payments.findIndex((p) => p.id === id);
-    if (index === -1) return null;
-    const updated: Payment = {
-      ...payments[index],
-      ...updates,
-      updated_at: new Date().toISOString(),
-    };
-    payments[index] = updated;
+    if (!updated) {
+      if (index === -1) return null;
+      updated = {
+        ...payments[index],
+        ...updates,
+        updated_at: updatedAt,
+      };
+    }
+
+    if (index !== -1) {
+      payments[index] = updated;
+    } else {
+      payments.unshift(updated);
+    }
     setLocal(STORAGE_KEYS.PAYMENTS, payments);
 
     // Sync paid status with linked invitation if present
@@ -597,6 +656,17 @@ export const storageAdapter = {
   },
 
   async deletePayment(id: string): Promise<boolean> {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('payments').delete().eq('id', id);
+      if (!error) {
+        const local = getLocal<Payment[]>(STORAGE_KEYS.PAYMENTS, []);
+        setLocal(
+          STORAGE_KEYS.PAYMENTS,
+          local.filter((p) => p.id !== id)
+        );
+        return true;
+      }
+    }
     const payments = await this.getPayments();
     const filtered = payments.filter((p) => p.id !== id);
     if (filtered.length === payments.length) return false;
@@ -613,15 +683,21 @@ export const storageAdapter = {
       return { removedCount: 0, remaining: payments };
     }
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const expiredIds: string[] = [];
     const remaining = payments.filter((p) => {
       const ts = Math.max(
         new Date(p.created_at).getTime() || 0,
         new Date(p.updated_at || p.created_at).getTime() || 0
       );
-      return ts >= cutoff;
+      const keep = ts >= cutoff;
+      if (!keep) expiredIds.push(p.id);
+      return keep;
     });
-    const removedCount = payments.length - remaining.length;
+    const removedCount = expiredIds.length;
     if (removedCount > 0) {
+      if (isSupabaseConfigured && supabase) {
+        await supabase.from('payments').delete().in('id', expiredIds);
+      }
       setLocal(STORAGE_KEYS.PAYMENTS, remaining);
     }
     return { removedCount, remaining };
@@ -642,6 +718,24 @@ export const storageAdapter = {
 
   // ================= PLATFORM SETTINGS =================
   async getSettings(): Promise<PlatformSettings> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('platform_settings')
+        .select('*')
+        .eq('id', 'global')
+        .single();
+      if (!error && data) {
+        const mapped: PlatformSettings = {
+          siteName: data.site_name,
+          supportEmail: data.support_email,
+          maintenanceMode: data.maintenance_mode,
+          paymentRetentionDays: (data.payment_retention_days ?? 0) as 0 | 7 | 30 | 90,
+          updated_at: data.updated_at,
+        };
+        setLocal(STORAGE_KEYS.SETTINGS, mapped);
+        return mapped;
+      }
+    }
     return getLocal<PlatformSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
   },
 
@@ -650,12 +744,34 @@ export const storageAdapter = {
       ...settings,
       updated_at: new Date().toISOString(),
     };
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('platform_settings').upsert({
+        id: 'global',
+        site_name: updated.siteName,
+        support_email: updated.supportEmail,
+        maintenance_mode: updated.maintenanceMode,
+        payment_retention_days: updated.paymentRetentionDays ?? 0,
+        updated_at: updated.updated_at,
+      });
+    }
     setLocal(STORAGE_KEYS.SETTINGS, updated);
     return updated;
   },
 
   // ================= SECURITY AUDIT LOGS (OWASP A09) =================
   async getSecurityLogs(): Promise<SecurityLog[]> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('security_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (!error && data) {
+        const rows = data as SecurityLog[];
+        setLocal(STORAGE_KEYS.SECURITY_LOGS, rows);
+        return rows;
+      }
+    }
     return getLocal<SecurityLog[]>(STORAGE_KEYS.SECURITY_LOGS, []);
   },
 
@@ -667,6 +783,9 @@ export const storageAdapter = {
       id: 'sec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       created_at: new Date().toISOString(),
     };
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('security_logs').insert(log);
+    }
     const existing = getLocal<SecurityLog[]>(STORAGE_KEYS.SECURITY_LOGS, []);
     const updated = [log, ...existing].slice(0, 100); // keep latest 100 events
     setLocal(STORAGE_KEYS.SECURITY_LOGS, updated);

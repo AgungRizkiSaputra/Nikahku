@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { createClient } from '@supabase/supabase-js';
 
 interface MidtransWebhookBody {
   order_id?: string;
@@ -43,6 +44,33 @@ export async function POST(req: NextRequest) {
       mappedStatus = 'settled';
     } else if (txStatus === 'cancel' || txStatus === 'deny' || txStatus === 'expire') {
       mappedStatus = 'cancelled';
+    }
+
+    // Sync payment status to Supabase if configured
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+    if (supabaseUrl && supabaseKey && orderId) {
+      const sb = createClient(supabaseUrl, supabaseKey);
+      const { data: updatedPayment } = await sb
+        .from('payments')
+        .update({ status: mappedStatus, updated_at: new Date().toISOString() })
+        .eq('gateway_order_id', orderId)
+        .select('id, invitation_id')
+        .maybeSingle();
+
+      if (updatedPayment?.invitation_id) {
+        await sb
+          .from('invitations')
+          .update({
+            paid: mappedStatus === 'settled',
+            payment_id: updatedPayment.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', updatedPayment.invitation_id);
+      }
     }
 
     // Send instant Telegram notification when payment settles

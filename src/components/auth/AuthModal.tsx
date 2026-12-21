@@ -208,7 +208,8 @@ function AuthModalContent({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97, y: 10 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className="bg-[#FAF7F2] shadow-2xl max-w-4xl w-full overflow-hidden border border-[#DFD5C7] relative grid grid-cols-1 lg:grid-cols-12 max-h-[92vh]"
+      data-lenis-prevent
+      className="bg-[#FAF7F2] shadow-2xl max-w-4xl w-full overflow-y-auto border border-[#DFD5C7] relative grid grid-cols-1 lg:grid-cols-12 max-h-[90vh]"
     >
       {/* Close Button (Modal only) */}
       {!isStandalonePage && (

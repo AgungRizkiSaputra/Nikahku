@@ -50,6 +50,49 @@ function saveStoredCredential(email: string, hashedPass: string): void {
   }
 }
 
+async function resolveSupabaseProfile(
+  userId: string,
+  email: string,
+  fullNameFallback: string,
+  roleFallback: UserRole,
+  accessToken?: string
+): Promise<UserProfile> {
+  if (supabase) {
+    const { data: directProfile } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+    if (directProfile) return directProfile as UserProfile;
+  }
+
+  if (accessToken) {
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { profile?: UserProfile };
+        if (json.profile) return json.profile;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return {
+    id: userId,
+    email,
+    full_name: fullNameFallback,
+    role: roleFallback,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -60,16 +103,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isSupabaseConfigured && supabase) {
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', session.user.id)
-            .single();
-          if (profile) {
-            setUser(profile);
-            setIsLoading(false);
-            return;
+          const resolved = await resolveSupabaseProfile(
+            session.user.id,
+            session.user.email || '',
+            (session.user.user_metadata?.full_name as string) ||
+              session.user.email?.split('@')[0] ||
+              'Pengguna',
+            (session.user.user_metadata?.role as UserRole) || 'customer',
+            session.access_token
+          );
+          setUser(resolved);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(resolved));
           }
+          setIsLoading(false);
+          return;
         }
       }
 
@@ -153,17 +201,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             error: authError?.message || 'Email atau kata sandi tidak sesuai.',
           };
         }
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', authData.user.id)
-          .single();
-        if (profile) {
-          resetRateLimit();
-          setUser(profile);
-          setIsLoading(false);
-          return { success: true, user: profile };
+        const resolvedUser = await resolveSupabaseProfile(
+          authData.user.id,
+          authData.user.email || cleanEmail,
+          (authData.user.user_metadata?.full_name as string) || cleanEmail.split('@')[0],
+          (authData.user.user_metadata?.role as UserRole) || 'customer',
+          authData.session?.access_token
+        );
+        resetRateLimit();
+        setUser(resolvedUser);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(resolvedUser));
         }
+        setIsLoading(false);
+        return { success: true, user: resolvedUser };
       }
 
       const users = await storageAdapter.getUsers();
@@ -255,6 +306,116 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!passCheck.isValid) {
         setIsLoading(false);
         return { success: false, error: passCheck.error };
+      }
+
+      // If Supabase is configured, register via server Admin API (avoids SMTP rate limit) with client fallback
+      if (isSupabaseConfigured && supabase) {
+        const apiRes = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: cleanName,
+            email: cleanEmail,
+            password,
+          }),
+        });
+        const apiData = (await apiRes.json()) as {
+          success?: boolean;
+          fallbackToClient?: boolean;
+          error?: string;
+        };
+
+        if (!apiData.fallbackToClient) {
+          if (!apiRes.ok || apiData.error) {
+            setIsLoading(false);
+            return { success: false, error: apiData.error || 'Gagal mendaftarkan akun.' };
+          }
+
+          // Immediately sign in with the newly confirmed user
+          const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password,
+          });
+          if (signInError || !signInData.user) {
+            setIsLoading(false);
+            return {
+              success: false,
+              error: 'Akun berhasil dibuat! Silakan masuk lewat tab "Masuk Akun".',
+            };
+          }
+
+          const resolvedUser = await resolveSupabaseProfile(
+            signInData.user.id,
+            cleanEmail,
+            cleanName,
+            'customer',
+            signInData.session?.access_token
+          );
+          resetRateLimit();
+          setUser(resolvedUser);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(resolvedUser));
+          }
+          setIsLoading(false);
+          return { success: true, user: resolvedUser };
+        }
+
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            data: {
+              full_name: cleanName,
+              role: 'customer',
+            },
+          },
+        });
+
+        if (signUpError) {
+          setIsLoading(false);
+          const msg = signUpError.message.toLowerCase();
+          if (msg.includes('already registered') || msg.includes('already exists')) {
+            return {
+              success: false,
+              error: 'Email sudah terdaftar. Silakan pilih tab "Masuk Akun" untuk login.',
+            };
+          }
+          if (msg.includes('is invalid') || msg.includes('invalid email')) {
+            return {
+              success: false,
+              error:
+                'Domain email tidak valid atau belum terdaftar di internet. Silakan gunakan alamat email asli (misalnya @gmail.com).',
+            };
+          }
+          return { success: false, error: signUpError.message };
+        }
+
+        if (signUpData.user) {
+          if (!signUpData.session) {
+            setIsLoading(false);
+            return {
+              success: false,
+              error:
+                'Akun berhasil dibuat! Silakan cek inbox email Anda untuk klik link konfirmasi sebelum masuk (atau matikan "Confirm email" di Supabase Dashboard -> Authentication -> Providers -> Email).',
+            };
+          }
+
+          const resolvedUser = await resolveSupabaseProfile(
+            signUpData.user.id,
+            cleanEmail,
+            cleanName,
+            'customer',
+            signUpData.session.access_token
+          );
+
+          resetRateLimit();
+          setUser(resolvedUser);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(resolvedUser));
+          }
+          setIsLoading(false);
+          return { success: true, user: resolvedUser };
+        }
       }
 
       const users = await storageAdapter.getUsers();

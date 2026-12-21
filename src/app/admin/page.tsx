@@ -54,7 +54,7 @@ const ITEMS_PER_PAGE = 8;
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const { user, role, logout } = useAuth();
+  const { user, role, isLoading: authLoading, logout } = useAuth();
   const mainRef = useRef<HTMLElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
@@ -488,6 +488,17 @@ export default function AdminDashboardPage() {
   });
 
   // Role Gate
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center px-4">
+        <div className="flex items-center gap-3 text-xs text-[#6B5F52]">
+          <div className="w-5 h-5 border-2 border-[#8C6239] border-t-transparent rounded-full animate-spin" />
+          <span>Memverifikasi sesi Admin...</span>
+        </div>
+      </div>
+    );
+  }
+
   if (role !== 'admin') {
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center px-4">

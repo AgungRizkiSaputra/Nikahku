@@ -363,7 +363,7 @@ export default function LandingPage() {
                       {tpl.name}
                     </h3>
                     <p className="text-xs font-bold text-[#8C6239] mb-2">
-                      Rp {tpl.price.toLocaleString('id-ID')}
+                      Rp {(tpl.price ?? 150000).toLocaleString('id-ID')}
                     </p>
                     <p className="text-xs text-[#6B5F52] line-clamp-3 leading-relaxed">
                       {tpl.description}

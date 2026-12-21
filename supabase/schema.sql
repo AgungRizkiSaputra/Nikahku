@@ -3,7 +3,7 @@
 -- ==============================================================================
 
 -- 1. ENUMS & EXTENSIONS
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- Using built-in PostgreSQL gen_random_uuid() (no extension creation required)
 
 -- Role enum
 DO $$ BEGIN
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 -- 3. TEMPLATE CATEGORIES TABLE
 CREATE TABLE IF NOT EXISTS public.template_categories (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL UNIQUE,
   slug TEXT NOT NULL UNIQUE,
   description TEXT,
@@ -51,13 +51,14 @@ CREATE TABLE IF NOT EXISTS public.template_categories (
 
 -- 4. TEMPLATES TABLE
 CREATE TABLE IF NOT EXISTS public.templates (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   category_id UUID REFERENCES public.template_categories(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   description TEXT,
   thumbnail_url TEXT NOT NULL,
   preview_url TEXT,
+  price INT DEFAULT 150000 NOT NULL,
   theme_config JSONB DEFAULT '{}'::jsonb NOT NULL,
   is_active BOOLEAN DEFAULT true NOT NULL,
   is_featured BOOLEAN DEFAULT false NOT NULL,
@@ -65,23 +66,32 @@ CREATE TABLE IF NOT EXISTS public.templates (
   updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+ALTER TABLE public.templates
+  ADD COLUMN IF NOT EXISTS price INT DEFAULT 150000 NOT NULL;
+
 -- 5. INVITATIONS TABLE
 CREATE TABLE IF NOT EXISTS public.invitations (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   template_id UUID NOT NULL REFERENCES public.templates(id) ON DELETE RESTRICT,
   title TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   status invitation_status DEFAULT 'draft'::invitation_status NOT NULL,
+  paid BOOLEAN DEFAULT false NOT NULL,
+  payment_id TEXT,
   event_date DATE,
   views_count INT DEFAULT 0 NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
   updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+ALTER TABLE public.invitations
+  ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT false NOT NULL,
+  ADD COLUMN IF NOT EXISTS payment_id TEXT;
+
 -- 6. INVITATION CONTENT TABLE
 CREATE TABLE IF NOT EXISTS public.invitation_content (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID UNIQUE NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   
   -- Groom Info
@@ -126,7 +136,7 @@ CREATE TABLE IF NOT EXISTS public.invitation_content (
 
 -- 7. INVITATION GALLERY TABLE
 CREATE TABLE IF NOT EXISTS public.invitation_gallery (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   image_url TEXT NOT NULL,
   caption TEXT,
@@ -136,7 +146,7 @@ CREATE TABLE IF NOT EXISTS public.invitation_gallery (
 
 -- 8. GUESTS TABLE (Daftar Tamu Khusus Pemilik Undangan)
 CREATE TABLE IF NOT EXISTS public.guests (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   phone TEXT,
@@ -150,7 +160,7 @@ CREATE TABLE IF NOT EXISTS public.guests (
 
 -- 9. RSVPS TABLE (Konfirmasi Kehadiran Pengunjung)
 CREATE TABLE IF NOT EXISTS public.rsvps (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   guest_name TEXT NOT NULL,
   attendance rsvp_attendance NOT NULL,
@@ -161,7 +171,7 @@ CREATE TABLE IF NOT EXISTS public.rsvps (
 
 -- 10. WISHES TABLE (Ucapan & Doa)
 CREATE TABLE IF NOT EXISTS public.wishes (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   sender_name TEXT NOT NULL,
   relationship TEXT DEFAULT 'Teman',
@@ -172,7 +182,7 @@ CREATE TABLE IF NOT EXISTS public.wishes (
 
 -- 11. INVITATION VISITS TABLE (Statistik Kunjungan)
 CREATE TABLE IF NOT EXISTS public.invitation_visits (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   invitation_id UUID NOT NULL REFERENCES public.invitations(id) ON DELETE CASCADE,
   ip_hash TEXT,
   user_agent TEXT,
@@ -375,23 +385,110 @@ CREATE POLICY "Visits select policy" ON public.invitation_visits
 -- TRIGGER FOR AUTOMATIC PROFILE CREATION ON USER SIGNUP
 -- ==============================================================================
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
   INSERT INTO public.profiles (id, email, full_name, avatar_url, role)
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    COALESCE(NULLIF(NEW.raw_user_meta_data->>'full_name', ''), split_part(NEW.email, '@', 1)),
     COALESCE(NEW.raw_user_meta_data->>'avatar_url', ''),
-    COALESCE((NEW.raw_user_meta_data->>'role')::user_role, 'customer'::user_role)
+    CASE
+      WHEN NEW.raw_user_meta_data->>'role' IN ('guest', 'customer', 'admin')
+        THEN (NEW.raw_user_meta_data->>'role')::public.user_role
+      ELSE 'customer'::public.user_role
+    END
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ==============================================================================
+-- 11. PAYMENTS, PLATFORM SETTINGS & SECURITY AUDIT LOGS
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.payments (
+  id TEXT PRIMARY KEY,
+  invitation_id TEXT DEFAULT '',
+  user_id TEXT NOT NULL,
+  template_id TEXT,
+  amount INT NOT NULL,
+  unique_code INT,
+  currency TEXT DEFAULT 'IDR' NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT DEFAULT 'pending' NOT NULL,
+  sender_name TEXT,
+  proof_url TEXT,
+  proof_hash TEXT,
+  gateway_order_id TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payments_user_id ON public.payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_payments_gateway_order_id ON public.payments(gateway_order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_proof_hash ON public.payments(proof_hash);
+
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+  id TEXT PRIMARY KEY DEFAULT 'global',
+  site_name TEXT DEFAULT 'MAVENA Digital Atelier' NOT NULL,
+  support_email TEXT DEFAULT 'concierge@mavena.id' NOT NULL,
+  maintenance_mode BOOLEAN DEFAULT false NOT NULL,
+  payment_retention_days INT DEFAULT 0 NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.security_logs (
+  id TEXT PRIMARY KEY,
+  event TEXT NOT NULL,
+  actor_email TEXT NOT NULL,
+  severity TEXT DEFAULT 'info' NOT NULL,
+  details TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.security_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Payments select own or admin" ON public.payments
+  FOR SELECT USING (auth.uid()::text = user_id OR public.is_admin());
+
+CREATE POLICY "Payments insert own" ON public.payments
+  FOR INSERT WITH CHECK (auth.uid()::text = user_id OR public.is_admin());
+
+CREATE POLICY "Payments update admin" ON public.payments
+  FOR UPDATE USING (public.is_admin());
+
+CREATE POLICY "Payments delete admin" ON public.payments
+  FOR DELETE USING (public.is_admin());
+
+CREATE POLICY "Platform settings select public" ON public.platform_settings
+  FOR SELECT USING (true);
+
+CREATE POLICY "Platform settings manage admin" ON public.platform_settings
+  FOR ALL USING (public.is_admin());
+
+CREATE POLICY "Security logs insert authenticated" ON public.security_logs
+  FOR INSERT WITH CHECK (true);
+
+CREATE POLICY "Security logs select admin" ON public.security_logs
+  FOR SELECT USING (public.is_admin());
+
+-- ==============================================================================
+-- 12. SCHEMA & TABLE GRANTS FOR SUPABASE ROLES
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
 
