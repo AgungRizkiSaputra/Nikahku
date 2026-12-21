@@ -238,6 +238,9 @@ CREATE POLICY "Profiles update policy" ON public.profiles
 CREATE POLICY "Profiles insert policy" ON public.profiles
   FOR INSERT WITH CHECK (auth.uid() = id OR public.is_admin());
 
+CREATE POLICY "Profiles delete policy" ON public.profiles
+  FOR DELETE USING (public.is_admin());
+
 -- Template Categories:
 -- Everyone can read categories; only admins can insert/update/delete.
 CREATE POLICY "Template categories select policy" ON public.template_categories

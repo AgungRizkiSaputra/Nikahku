@@ -409,22 +409,26 @@ export default function AdminDashboardPage() {
     }
     if (confirm(`Hapus pengguna "${fullName}"? Tindakan ini tidak dapat dibatalkan.`)) {
       const target = usersList.find((u) => u.id === userId);
-      const success = await storageAdapter.deleteUser(userId);
-      if (success) {
-        setUsersList(usersList.filter((u) => u.id !== userId));
-        const [newStats, log] = await Promise.all([
-          storageAdapter.getPlatformStats(),
-          storageAdapter.addSecurityLog({
-            event: 'USER_DELETED',
-            actor_email: user?.email || 'admin',
-            severity: 'warning',
-            details: `Akun pengguna ${target?.email || userId} telah dihapus`,
-          }),
-        ]);
-        setStats(newStats);
-        setSecurityLogs((prev) => [log, ...prev]);
-      } else {
-        alert('Gagal menghapus akun pengguna dari database. Pastikan Anda login sebagai Admin.');
+      try {
+        const success = await storageAdapter.deleteUser(userId);
+        if (success) {
+          setUsersList(usersList.filter((u) => u.id !== userId));
+          const [newStats, log] = await Promise.all([
+            storageAdapter.getPlatformStats(),
+            storageAdapter.addSecurityLog({
+              event: 'USER_DELETED',
+              actor_email: user?.email || 'admin',
+              severity: 'warning',
+              details: `Akun pengguna ${target?.email || userId} telah dihapus`,
+            }),
+          ]);
+          setStats(newStats);
+          setSecurityLogs((prev) => [log, ...prev]);
+        } else {
+          alert('Gagal menghapus akun pengguna dari database.');
+        }
+      } catch (err: unknown) {
+        alert(err instanceof Error ? err.message : 'Gagal menghapus akun pengguna dari database.');
       }
     }
   };

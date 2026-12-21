@@ -719,12 +719,17 @@ export const storageAdapter = {
     if (filtered.length === users.length) return false;
 
     if (isSupabaseConfigured && supabase) {
-      const {
+      let {
         data: { session },
       } = await supabase.auth.getSession();
 
+      if (!session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession();
+        session = refreshed.data.session;
+      }
+
       if (session?.access_token) {
-        const res = await fetch('/api/admin/users/delete', {
+        let res = await fetch('/api/admin/users/delete', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -732,20 +737,39 @@ export const storageAdapter = {
           },
           body: JSON.stringify({ userId }),
         });
+
+        // If token was expired, refresh session once and retry
+        if (res.status === 401) {
+          const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.data.session?.access_token) {
+            res = await fetch('/api/admin/users/delete', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${refreshed.data.session.access_token}`,
+              },
+              body: JSON.stringify({ userId }),
+            });
+          }
+        }
+
         const json = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           fallbackToClient?: boolean;
+          error?: string;
         };
         if (!json.fallbackToClient && !res.ok) {
-          return false;
+          throw new Error(json.error || `Gagal menghapus pengguna (${res.status}).`);
         }
         if (json.fallbackToClient) {
           const { error } = await supabase.from('profiles').delete().eq('id', userId);
-          if (error) return false;
+          if (error) throw new Error(error.message);
         }
       } else {
         const { error } = await supabase.from('profiles').delete().eq('id', userId);
-        if (error) return false;
+        if (error) {
+          throw new Error('Sesi Supabase habis. Silakan keluar lalu login ulang sebagai Admin.');
+        }
       }
     }
 
