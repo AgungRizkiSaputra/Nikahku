@@ -90,7 +90,32 @@ export default function CustomerDashboardPage() {
         ]);
 
         const userInvs = allInvs.filter((inv) => inv.user_id === user.id);
-        const myPayments = allPayments.filter((p) => p.user_id === user.id);
+        let myPayments = allPayments.filter((p) => p.user_id === user.id);
+
+        // Auto-sync any pending Midtrans gateway payment directly with Midtrans Status API
+        const pendingMidtrans = myPayments.filter(
+          (p) => p.status === 'pending' && p.provider === 'midtrans' && p.gateway_order_id
+        );
+        if (pendingMidtrans.length > 0) {
+          const synced = await Promise.all(
+            pendingMidtrans.map(async (p) => {
+              try {
+                const res = await fetch(
+                  `/api/payment/midtrans/status?orderId=${encodeURIComponent(p.gateway_order_id || '')}`
+                );
+                const json = (await res.json()) as { status?: 'pending' | 'settled' | 'cancelled' };
+                if (json.status && json.status !== 'pending') {
+                  const updated = await storageAdapter.updatePayment(p.id, { status: json.status });
+                  return updated || { ...p, status: json.status };
+                }
+              } catch {
+                // ignore network error
+              }
+              return p;
+            })
+          );
+          myPayments = myPayments.map((p) => synced.find((s) => s.id === p.id) || p);
+        }
 
         setInvitations(userInvs);
         setTemplates(tplData);
@@ -591,43 +616,86 @@ export default function CustomerDashboardPage() {
 
               if (pendingPayment) {
                 const pendingTpl = templates.find((t) => t.id === pendingPayment.template_id);
+                const isMidtrans = pendingPayment.provider === 'midtrans';
                 return (
                   <div className="bg-[#FFFFFF] border border-[#DFD5C7] p-10 sm:p-12 text-center max-w-xl mx-auto space-y-5 my-12">
                     <div className="w-12 h-12 mx-auto bg-amber-50 border border-amber-200 flex items-center justify-center text-[#8C6239]">
                       <Clock className="w-6 h-6" />
                     </div>
                     <span className="text-[10px] uppercase tracking-[0.3em] text-[#8C6239] font-bold block">
-                      Menunggu Konfirmasi Admin
+                      {isMidtrans ? 'Menunggu Pembayaran Midtrans' : 'Menunggu Konfirmasi Admin'}
                     </span>
                     <h2 className="text-3xl font-bodoni font-normal text-[#1A1714]">
-                      Bukti Transfer Sedang Diverifikasi
+                      {isMidtrans
+                        ? 'Selesaikan Pembayaran Otomatis'
+                        : 'Bukti Transfer Sedang Diverifikasi'}
                     </h2>
                     <p className="text-xs sm:text-sm text-[#6B5F52] leading-relaxed">
-                      Terima kasih telah mengirimkan bukti transfer SeaBank untuk edisi{' '}
-                      <strong>{pendingTpl?.name || 'Undangan Pilihan'}</strong> (Rp{' '}
-                      {pendingPayment.amount.toLocaleString('id-ID')}). Pembuatan undangan akan terbuka otomatis begitu Admin mengonfirmasi pembayaran Anda.
+                      {isMidtrans ? (
+                        <>
+                          Transaksi <strong>{pendingTpl?.name || 'Undangan Pilihan'}</strong> (Rp{' '}
+                          {pendingPayment.amount.toLocaleString('id-ID')}) menunggu penyelesaian Virtual Account / QRIS di Midtrans. Begitu terbayar, pembuatan undangan terbuka <strong>otomatis tanpa menunggu Admin</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Terima kasih telah mengirimkan bukti transfer SeaBank untuk edisi{' '}
+                          <strong>{pendingTpl?.name || 'Undangan Pilihan'}</strong> (Rp{' '}
+                          {pendingPayment.amount.toLocaleString('id-ID')}). Pembuatan undangan akan terbuka otomatis begitu Admin mengonfirmasi pembayaran Anda.
+                        </>
+                      )}
                     </p>
                     <div className="p-4 bg-[#FAF7F2] border border-[#E5DDD0] text-xs text-left space-y-1.5">
                       <div className="flex justify-between">
                         <span className="text-[#6B5F52]">ID Transaksi</span>
-                        <span className="font-mono font-semibold text-[#1A1714]">{pendingPayment.id}</span>
+                        <span className="font-mono font-semibold text-[#1A1714]">
+                          {pendingPayment.gateway_order_id || pendingPayment.id}
+                        </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-[#6B5F52]">Pengirim</span>
-                        <span className="font-semibold text-[#1A1714]">{pendingPayment.sender_name || '-'}</span>
+                        <span className="text-[#6B5F52]">Metode</span>
+                        <span className="font-semibold text-[#1A1714] uppercase">
+                          {isMidtrans ? 'Midtrans (VA / QRIS)' : pendingPayment.sender_name || 'SeaBank'}
+                        </span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-[#6B5F52]">Status</span>
-                        <span className="uppercase font-bold text-[#8C6239]">Pending Verifikasi</span>
+                        <span className="uppercase font-bold text-[#8C6239]">
+                          {isMidtrans ? 'Menunggu Pembayaran' : 'Pending Verifikasi'}
+                        </span>
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => window.location.reload()}
+                      onClick={async () => {
+                        if (isMidtrans && pendingPayment.gateway_order_id) {
+                          const res = await fetch(
+                            `/api/payment/midtrans/status?orderId=${encodeURIComponent(
+                              pendingPayment.gateway_order_id
+                            )}`
+                          );
+                          const json = (await res.json()) as {
+                            status?: 'pending' | 'settled' | 'cancelled';
+                          };
+                          if (json.status && json.status !== 'pending') {
+                            const updated = await storageAdapter.updatePayment(pendingPayment.id, {
+                              status: json.status,
+                            });
+                            setUserPayments((prev) =>
+                              prev.map((p) =>
+                                p.id === pendingPayment.id
+                                  ? updated || { ...p, status: json.status! }
+                                  : p
+                              )
+                            );
+                            return;
+                          }
+                        }
+                        window.location.reload();
+                      }}
                       className="inline-flex items-center gap-2 px-5 py-3 border border-[#DFD5C7] bg-[#FAF7F2] hover:border-[#8C6239] text-[#1A1714] text-xs uppercase tracking-[0.16em] font-semibold cursor-pointer transition-colors"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Cek Status Verifikasi</span>
+                      <span>{isMidtrans ? 'Cek Status Pembayaran Otomatis' : 'Cek Status Verifikasi'}</span>
                     </button>
                   </div>
                 );
