@@ -235,36 +235,74 @@ function CheckoutContent() {
 
       const snapLoaded = await loadMidtransSnapScript(Boolean(data.isProduction));
       if (snapLoaded && window.snap) {
+        let finalized = false;
+        let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+        const stopPolling = () => {
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+        };
+
+        const finalizeSettledOrder = async () => {
+          if (finalized) return;
+          finalized = true;
+          stopPolling();
+
+          const created = await storageAdapter.createPayment({
+            invitation_id: '',
+            user_id: user.id,
+            template_id: template.id,
+            amount: template.price,
+            currency: 'IDR',
+            provider: 'midtrans',
+            status: 'settled',
+            sender_name: user.full_name || user.email,
+            gateway_order_id: orderId,
+          });
+          await storageAdapter.addSecurityLog({
+            event: 'PAYMENT_SETTLED_GATEWAY',
+            actor_email: user.email,
+            severity: 'info',
+            details: `Pembayaran otomatis Midtrans (${orderId}) untuk ${template.name} berhasil diverifikasi.`,
+          });
+          await notifyAdminTelegram({
+            paymentId: created.id,
+            senderName: user.full_name || user.email,
+            amount: template.price,
+            provider: 'midtrans',
+            status: 'settled',
+          });
+          router.push('/dashboard');
+        };
+
+        // Auto-poll Midtrans status every 3s while VA/QRIS popup is open so user doesn't get stuck on Check status
+        pollTimer = setInterval(async () => {
+          if (finalized) return;
+          try {
+            const statusRes = await fetch(
+              `/api/payment/midtrans/status?orderId=${encodeURIComponent(orderId)}`
+            );
+            const statusJson = (await statusRes.json()) as { status?: string };
+            if (statusJson.status === 'settled') {
+              await finalizeSettledOrder();
+            } else if (statusJson.status === 'cancelled') {
+              stopPolling();
+            }
+          } catch {
+            // ignore transient poll error
+          }
+        }, 3000);
+
         window.snap.pay(data.token, {
           onSuccess: async () => {
-            const created = await storageAdapter.createPayment({
-              invitation_id: '',
-              user_id: user.id,
-              template_id: template.id,
-              amount: template.price,
-              currency: 'IDR',
-              provider: 'midtrans',
-              status: 'settled',
-              sender_name: user.full_name || user.email,
-              gateway_order_id: orderId,
-            });
-            await storageAdapter.addSecurityLog({
-              event: 'PAYMENT_SETTLED_GATEWAY',
-              actor_email: user.email,
-              severity: 'info',
-              details: `Pembayaran otomatis Midtrans (${orderId}) untuk ${template.name} berhasil diverifikasi.`,
-            });
-            await notifyAdminTelegram({
-              paymentId: created.id,
-              senderName: user.full_name || user.email,
-              amount: template.price,
-              provider: 'midtrans',
-              status: 'settled',
-            });
-            router.push('/dashboard');
+            await finalizeSettledOrder();
           },
           onPending: async () => {
-            const created = await storageAdapter.createPayment({
+            if (finalized) return;
+            stopPolling();
+            await storageAdapter.createPayment({
               invitation_id: '',
               user_id: user.id,
               template_id: template.id,
@@ -275,20 +313,16 @@ function CheckoutContent() {
               sender_name: user.full_name || user.email,
               gateway_order_id: orderId,
             });
-            await notifyAdminTelegram({
-              paymentId: created.id,
-              senderName: user.full_name || user.email,
-              amount: template.price,
-              provider: 'midtrans',
-              status: 'pending',
-            });
+            // Do NOT send Telegram "MENUNGGU KONFIRMASI" for Midtrans; Telegram notifies once settled
             router.push('/dashboard');
           },
           onError: () => {
+            stopPolling();
             setErrorMsg('Pembayaran Midtrans gagal diproses. Silakan coba lagi.');
             setProcessing(false);
           },
           onClose: () => {
+            stopPolling();
             setProcessing(false);
           },
         });

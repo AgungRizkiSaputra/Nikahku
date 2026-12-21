@@ -25,13 +25,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const providerLower = (body.provider || 'manual').toLowerCase();
+    const isManualTransfer = providerLower.includes('manual') || providerLower.includes('seabank');
+
+    // For Midtrans, only notify Telegram once settled (no pending noise)
+    if (!isManualTransfer && body.status !== 'settled') {
+      return NextResponse.json({ ok: true, skipped: true, reason: 'midtrans-pending-skipped' });
+    }
+
     const amountFormatted = Number(body.amount || 0).toLocaleString('id-ID');
     const statusLabel =
       body.status === 'settled'
         ? 'LUNAS (Otomatis)'
         : body.status === 'cancelled'
         ? 'DIBATALKAN'
-        : 'MENUNGGU KONFIRMASI';
+        : 'MENUNGGU KONFIRMASI ADMIN';
 
     const lines = [
       `<b>MAVENA — Notifikasi Pembayaran</b>`,
@@ -44,10 +52,24 @@ export async function POST(req: NextRequest) {
       body.userEmail ? `<b>Email Akun:</b> ${escapeHtml(body.userEmail)}` : '',
       `<b>Nominal:</b> Rp ${amountFormatted}`,
       ``,
-      `Silakan cek Dashboard Admin untuk melihat detail transaksi.`,
+      isManualTransfer
+        ? `Cek mutasi SeaBank, lalu konfirmasi langsung lewat tombol di bawah:`
+        : `Pembayaran otomatis terverifikasi. Customer sudah dapat membuat undangan.`,
     ].filter(Boolean);
 
     const caption = lines.join('\n');
+
+    const replyMarkup =
+      isManualTransfer && body.paymentId && body.status === 'pending'
+        ? JSON.stringify({
+            inline_keyboard: [
+              [
+                { text: 'Konfirmasi Lunas', callback_data: `confirm:${body.paymentId}` },
+                { text: 'Batalkan', callback_data: `cancel:${body.paymentId}` },
+              ],
+            ],
+          })
+        : undefined;
 
     // If proofUrl is a base64 image data URL, sendPhoto directly to Telegram
     if (body.proofUrl && body.proofUrl.startsWith('data:image/')) {
@@ -63,6 +85,9 @@ export async function POST(req: NextRequest) {
         formData.append('caption', caption);
         formData.append('parse_mode', 'HTML');
         formData.append('disable_notification', 'false');
+        if (replyMarkup) {
+          formData.append('reply_markup', replyMarkup);
+        }
         formData.append('photo', new Blob([buffer], { type: mimeType }), `bukti-tf.${ext}`);
 
         const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
@@ -85,6 +110,7 @@ export async function POST(req: NextRequest) {
         text: caption,
         parse_mode: 'HTML',
         disable_notification: false,
+        ...(replyMarkup ? { reply_markup: JSON.parse(replyMarkup) } : {}),
       }),
     });
 
