@@ -20,8 +20,8 @@ export default function WishesSection({
   themeStyle = 'editorial',
 }: WishesSectionProps) {
   const [extraWishes, setExtraWishes] = useState<Wish[]>([]);
-  const [senderName, setSenderName] = useState(initialSenderName);
-  const [relationship, setRelationship] = useState('Teman / Sahabat');
+  const senderName = initialSenderName || 'Tamu Undangan';
+  const relationship = 'Teman / Sahabat';
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -141,10 +141,10 @@ export default function WishesSection({
             <input
               type="text"
               required
+              disabled
               placeholder="Nama lengkap Anda..."
               value={senderName}
-              onChange={(e) => setSenderName(e.target.value)}
-              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none ${st.input}`}
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none opacity-75 cursor-not-allowed ${st.input}`}
             />
           </div>
 
@@ -154,8 +154,8 @@ export default function WishesSection({
             </label>
             <select
               value={relationship}
-              onChange={(e) => setRelationship(e.target.value)}
-              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none ${st.input}`}
+              disabled
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none opacity-75 cursor-not-allowed ${st.input}`}
             >
               <option value="Teman / Sahabat">Teman / Sahabat</option>
               <option value="Keluarga Besar">Keluarga Besar</option>

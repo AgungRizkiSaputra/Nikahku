@@ -6,6 +6,7 @@ import { storageAdapter } from '@/lib/storage/storage-adapter';
 import { Invitation } from '@/types';
 import TemplateRenderer from '@/components/templates/TemplateRenderer';
 import { useAuth } from '@/lib/auth-context';
+import { verifyGuestLink } from '@/lib/guest-link';
 import { Lock, ArrowLeft, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 
@@ -15,10 +16,26 @@ function InvitationContent() {
   const { user, role } = useAuth();
 
   const slug = (params?.slug as string) || '';
-  const guestName = searchParams?.get('to') || undefined;
+  const guestToken = searchParams?.get('k') || '';
+  const rawTo = searchParams?.get('to') || '';
+  const guestSig = searchParams?.get('sig') || '';
 
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const verifiedGuestName = React.useMemo(() => {
+    if (guestToken && invitation?.guests?.length) {
+      const found = invitation.guests.find(
+        (g) => g.unique_token === guestToken || g.id === guestToken
+      );
+      if (found?.name) return found.name;
+    }
+    if (rawTo && guestSig && verifyGuestLink(slug, rawTo, guestSig)) {
+      return rawTo;
+    }
+    return undefined;
+  }, [guestToken, invitation, rawTo, guestSig, slug]);
+  const guestName = verifiedGuestName;
 
   useEffect(() => {
     async function fetchInvitation() {

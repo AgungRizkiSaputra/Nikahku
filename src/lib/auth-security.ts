@@ -259,3 +259,19 @@ export function sanitizeUrl(url: string, fallback = ''): string {
   }
 }
 
+/**
+ * Validate and sanitize media URLs including safe uploaded image/audio data URIs.
+ */
+export function sanitizeMediaSource(src: string, fallback = ''): string {
+  if (!src || typeof src !== 'string') return fallback;
+  const trimmed = src.trim();
+  if (!trimmed) return fallback;
+  if (
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) ||
+    /^data:audio\/(mpeg|mp3|wav|ogg|mp4|x-m4a|aac|webm);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return sanitizeUrl(trimmed, fallback);
+}
+

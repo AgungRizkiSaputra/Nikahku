@@ -654,7 +654,8 @@ export default function AdminDashboardPage() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-              className="w-72 bg-[#1A1714] text-[#FAF7F2] h-full relative"
+              data-lenis-prevent
+              className="w-72 bg-[#1A1714] text-[#FAF7F2] h-full relative overflow-y-auto"
             >
               <button
                 onClick={() => setMobileSidebarOpen(false)}
@@ -1639,7 +1640,8 @@ export default function AdminDashboardPage() {
               initial={{ opacity: 0, scale: 0.97, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.97, y: 10 }}
-              className="bg-[#FAF7F2] border border-[#DFD5C7] max-w-md w-full p-6 sm:p-8 shadow-2xl space-y-5"
+              data-lenis-prevent
+              className="bg-[#FAF7F2] border border-[#DFD5C7] max-w-md w-full p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between pb-3 border-b border-[#E5DDD0]">
                 <div>
@@ -1780,7 +1782,8 @@ export default function AdminDashboardPage() {
               initial={{ opacity: 0, scale: 0.97, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.97, y: 10 }}
-              className="bg-[#FAF7F2] border border-[#DFD5C7] max-w-lg w-full p-6 shadow-2xl space-y-5"
+              data-lenis-prevent
+              className="bg-[#FAF7F2] border border-[#DFD5C7] max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between pb-3 border-b border-[#E5DDD0]">
                 <div>

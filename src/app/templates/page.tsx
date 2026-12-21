@@ -359,7 +359,8 @@ function TemplatesContent() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-50 bg-[#1A1714]/92 backdrop-blur-md flex flex-col"
+            data-lenis-prevent
+            className="fixed inset-0 z-50 bg-[#1A1714]/92 backdrop-blur-md flex flex-col overflow-hidden"
           >
             {/* Studio Modal Header */}
             <div className="bg-[#1A1714] text-[#FAF7F2] px-6 py-4 border-b border-[#2E2924] flex items-center justify-between shrink-0">

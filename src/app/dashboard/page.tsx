@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '@/lib/auth-context';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
+import { signGuestLink } from '@/lib/guest-link';
 import { Invitation, Template, Guest, Payment } from '@/types';
 import {
   PlusCircle,
@@ -155,7 +156,17 @@ export default function CustomerDashboardPage() {
     if (!trimmed) {
       return `${baseUrl}/invitation/${activeInvitation.slug}`;
     }
-    return `${baseUrl}/invitation/${activeInvitation.slug}?to=${encodeURIComponent(trimmed)}`;
+    const matchedGuest = (activeInvitation.guests || []).find(
+      (g) => g.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    const guestKey = matchedGuest?.unique_token || matchedGuest?.id;
+    if (guestKey) {
+      return `${baseUrl}/invitation/${activeInvitation.slug}?k=${encodeURIComponent(guestKey)}`;
+    }
+    const sig = signGuestLink(activeInvitation.slug, trimmed);
+    return `${baseUrl}/invitation/${activeInvitation.slug}?to=${encodeURIComponent(
+      trimmed
+    )}&sig=${sig}`;
   };
 
   const generateWhatsAppMessage = (rawName: string) => {
@@ -364,7 +375,7 @@ export default function CustomerDashboardPage() {
         </Link>
       </div>
 
-      <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
+      <nav data-lenis-prevent className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
         {sidebarItems.map((item) => {
           const isActive = activeTab === item.id;
           return (
@@ -479,7 +490,8 @@ export default function CustomerDashboardPage() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-              className="w-72 bg-[#1A1714] text-[#FAF7F2] h-full relative"
+              data-lenis-prevent
+              className="w-72 bg-[#1A1714] text-[#FAF7F2] h-full relative overflow-y-auto"
             >
               <button
                 onClick={() => setMobileSidebarOpen(false)}

@@ -135,6 +135,7 @@ export interface Guest {
   email?: string;
   category: string;
   slug?: string;
+  unique_token?: string;
   attendance_status: RsvpAttendance;
   created_at: string;
 }

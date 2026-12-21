@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Invitation, Template, EventDetail, LoveStory, BankAccount, InvitationStatus } from '@/types';
 import { storageAdapter } from '@/lib/storage/storage-adapter';
 import { useAuth } from '@/lib/auth-context';
-import { sanitizeInput, sanitizeUrl } from '@/lib/auth-security';
+import { sanitizeInput, sanitizeUrl, sanitizeMediaSource } from '@/lib/auth-security';
 import {
   Save,
   CheckCircle,
@@ -23,6 +23,8 @@ import {
   Sparkles,
   ArrowLeft,
   AlertCircle,
+  Upload,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -91,6 +93,7 @@ export default function InvitationEditorForm({
     initialInvitation?.content?.music_url ||
     'https://cdn.pixabay.com/download/audio/2022/05/16/audio_c89b2db975.mp3'
   );
+  const [musicFileName, setMusicFileName] = useState('');
 
   // Events List
   const [events, setEvents] = useState<EventDetail[]>(
@@ -233,6 +236,78 @@ export default function InvitationEditorForm({
   };
 
   // Submit Handler
+  const handlePhotoUpload = (
+    target: 'groom' | 'bride',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      setErrorMsg('Format foto mempelai harus JPG, PNG, atau WEBP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Ukuran foto maksimal 5MB.');
+      return;
+    }
+    setErrorMsg('');
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 720;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        const dataUrl = ctx
+          ? (ctx.drawImage(img, 0, 0, canvas.width, canvas.height),
+            canvas.toDataURL('image/jpeg', 0.8))
+          : String(reader.result || '');
+
+        if (target === 'groom') setGroomPhoto(dataUrl);
+        else setBridePhoto(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowed = [
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/wav',
+      'audio/ogg',
+      'audio/mp4',
+      'audio/x-m4a',
+      'audio/aac',
+    ];
+    if (!allowed.includes(file.type) && !/\.(mp3|m4a|wav|ogg)$/i.test(file.name)) {
+      setErrorMsg('Format musik harus MP3, M4A, WAV, atau OGG.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setErrorMsg('Ukuran file musik maksimal 4MB agar undangan tetap ringan dibuka tamu.');
+      return;
+    }
+    setErrorMsg('');
+    setMusicFileName(file.name);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setMusicUrl(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSave = async (publishImmediate = false) => {
     if (!title.trim() || !slug.trim()) {
       setErrorMsg('Judul undangan dan URL Slug wajib diisi!');
@@ -253,13 +328,13 @@ export default function InvitationEditorForm({
       groom_nickname: sanitizeInput(groomNickname, 40) || 'Pria',
       groom_father: sanitizeInput(groomFather, 100),
       groom_mother: sanitizeInput(groomMother, 100),
-      groom_photo: sanitizeUrl(groomPhoto),
+      groom_photo: sanitizeMediaSource(groomPhoto),
       groom_instagram: sanitizeInput(groomInstagram, 50).replace(/^@/, ''),
       bride_name: sanitizeInput(brideName, 100) || 'Mempelai Wanita',
       bride_nickname: sanitizeInput(brideNickname, 40) || 'Wanita',
       bride_father: sanitizeInput(brideFather, 100),
       bride_mother: sanitizeInput(brideMother, 100),
-      bride_photo: sanitizeUrl(bridePhoto),
+      bride_photo: sanitizeMediaSource(bridePhoto),
       bride_instagram: sanitizeInput(brideInstagram, 50).replace(/^@/, ''),
       quote: sanitizeInput(quote, 500),
       quote_source: sanitizeInput(quoteSource, 80),
@@ -279,7 +354,7 @@ export default function InvitationEditorForm({
           : layout === 'botanical'
             ? 'Cormorant Garamond'
             : 'Playfair Display'),
-      music_url: sanitizeUrl(musicUrl),
+      music_url: sanitizeMediaSource(musicUrl),
       events: events.map((ev) => ({
         ...ev,
         title: sanitizeInput(ev.title, 80),
@@ -616,14 +691,41 @@ export default function InvitationEditorForm({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                        URL Foto Profil Pria
+                        Foto Profil Mempelai Pria
                       </label>
-                      <input
-                        type="text"
-                        value={groomPhoto}
-                        onChange={(e) => setGroomPhoto(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
-                      />
+                      <div className="flex items-center gap-3">
+                        {groomPhoto ? (
+                          <img
+                            src={groomPhoto}
+                            alt="Foto Pria"
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-300 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-stone-200 flex items-center justify-center text-stone-400 shrink-0">
+                            <ImageIcon className="w-5 h-5" />
+                          </div>
+                        )}
+                        <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-dashed border-stone-300 bg-white hover:border-amber-700 text-xs font-medium text-stone-700 cursor-pointer transition">
+                          <Upload className="w-3.5 h-3.5 text-amber-800" />
+                          <span>{groomPhoto ? 'Ganti Foto' : 'Pilih dari Galeri'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => handlePhotoUpload('groom', e)}
+                            className="hidden"
+                          />
+                        </label>
+                        {groomPhoto && (
+                          <button
+                            type="button"
+                            onClick={() => setGroomPhoto('')}
+                            title="Hapus foto"
+                            className="p-2 rounded-lg text-stone-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">
@@ -702,14 +804,41 @@ export default function InvitationEditorForm({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                        URL Foto Profil Wanita
+                        Foto Profil Mempelai Wanita
                       </label>
-                      <input
-                        type="text"
-                        value={bridePhoto}
-                        onChange={(e) => setBridePhoto(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"
-                      />
+                      <div className="flex items-center gap-3">
+                        {bridePhoto ? (
+                          <img
+                            src={bridePhoto}
+                            alt="Foto Wanita"
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-300 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-stone-200 flex items-center justify-center text-stone-400 shrink-0">
+                            <ImageIcon className="w-5 h-5" />
+                          </div>
+                        )}
+                        <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-dashed border-stone-300 bg-white hover:border-amber-700 text-xs font-medium text-stone-700 cursor-pointer transition">
+                          <Upload className="w-3.5 h-3.5 text-amber-800" />
+                          <span>{bridePhoto ? 'Ganti Foto' : 'Pilih dari Galeri'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => handlePhotoUpload('bride', e)}
+                            className="hidden"
+                          />
+                        </label>
+                        {bridePhoto && (
+                          <button
+                            type="button"
+                            onClick={() => setBridePhoto('')}
+                            title="Hapus foto"
+                            className="p-2 rounded-lg text-stone-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">
@@ -975,22 +1104,60 @@ export default function InvitationEditorForm({
             {/* TAB 5: GIFT & AUDIO */}
             {activeTab === 'gift' && (
               <div className="space-y-6 animate-fadeIn">
-                <div>
-                  <h3 className="text-sm font-serif font-bold text-stone-900 mb-1">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-serif font-bold text-stone-900">
                     Musik Latar Romantis
                   </h3>
-                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                    Audio MP3 Direct Link URL
+
+                  <label className="flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:border-amber-700 cursor-pointer transition text-xs font-medium text-stone-700">
+                    <Upload className="w-4 h-4 text-amber-800" />
+                    <span>
+                      {musicFileName
+                        ? `File terpilih: ${musicFileName}`
+                        : musicUrl.startsWith('data:audio/')
+                        ? 'File Audio Lokal Terpasang (Klik untuk Ganti)'
+                        : 'Upload File Musik dari Dokumen (MP3 / M4A / WAV, Maks 4MB)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/x-m4a"
+                      onChange={handleAudioUpload}
+                      className="hidden"
+                    />
                   </label>
-                  <input
-                    type="text"
-                    value={musicUrl}
-                    onChange={(e) => setMusicUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs"
-                  />
-                  <p className="text-[11px] text-stone-500 mt-1">
-                    Format audio didukung: .mp3, .m4a.
-                  </p>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      Atau Tempel Link Spotify / URL MP3 Langsung
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="https://open.spotify.com/track/... atau link .mp3"
+                        value={musicUrl.startsWith('data:audio/') ? '' : musicUrl}
+                        onChange={(e) => {
+                          setMusicFileName('');
+                          setMusicUrl(e.target.value);
+                        }}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs"
+                      />
+                      {musicUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMusicUrl('');
+                            setMusicFileName('');
+                          }}
+                          className="px-3 py-2 rounded-xl border border-stone-300 text-xs text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-1">
+                      Mendukung file audio dari dokumen (.mp3, .m4a, .wav, .ogg) atau link lagu Spotify (`open.spotify.com/track/...`).
+                    </p>
+                  </div>
                 </div>
 
                 <div className="pt-4 border-t border-stone-100">
@@ -1090,6 +1257,7 @@ export default function InvitationEditorForm({
 
             {/* Inner screen content adapting to chosen template */}
             <div
+              data-lenis-prevent
               className={`flex-1 rounded-[28px] overflow-y-auto relative p-4 space-y-6 text-center select-none transition-colors duration-500 ${templateId === 'tpl-3'
                   ? 'bg-[#140D07] text-[#F5EDE0]'
                   : templateId === 'tpl-2'

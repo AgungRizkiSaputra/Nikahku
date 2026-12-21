@@ -11,10 +11,15 @@
   --accent-contrast: #FFFFFF;
 }
 
-html,
+html {
+  max-width: 100%;
+  overscroll-behavior-y: none;
+}
+
 body {
   max-width: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: none;
 }
 
 /* Hide Edge/IE built-in password reveal icon so custom toggle is never duplicated */

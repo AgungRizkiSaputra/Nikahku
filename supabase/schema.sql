@@ -467,7 +467,7 @@ CREATE POLICY "Payments insert own" ON public.payments
   FOR INSERT WITH CHECK (auth.uid()::text = user_id OR public.is_admin());
 
 CREATE POLICY "Payments update admin" ON public.payments
-  FOR UPDATE USING (public.is_admin());
+  FOR UPDATE USING (auth.uid()::text = user_id OR public.is_admin());
 
 CREATE POLICY "Payments delete admin" ON public.payments
   FOR DELETE USING (public.is_admin());
