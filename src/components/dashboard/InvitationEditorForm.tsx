@@ -545,7 +545,11 @@ export default function InvitationEditorForm({
                   <input
                     type="date"
                     value={eventDate}
-                    onChange={(e) => setEventDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setEventDate(nextDate);
+                      setEvents((prev) => prev.map((ev) => ({ ...ev, date: nextDate })));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                   />
                 </div>
@@ -1158,6 +1162,35 @@ export default function InvitationEditorForm({
                       Mendukung file audio dari dokumen (.mp3, .m4a, .wav, .ogg) atau link lagu Spotify (`open.spotify.com/track/...`).
                     </p>
                   </div>
+
+                  {musicUrl && (
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                      <span className="text-[10px] uppercase tracking-[0.14em] font-semibold text-stone-600 block">
+                        Pratinjau Pemutar Musik
+                      </span>
+                      {/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/.test(
+                        musicUrl
+                      ) ? (
+                        <iframe
+                          src={(() => {
+                            const m = musicUrl.match(
+                              /open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/
+                            );
+                            return m
+                              ? `https://open.spotify.com/embed/${m[1]}/${m[2]}?utm_source=generator`
+                              : '';
+                          })()}
+                          width="100%"
+                          height="80"
+                          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                          className="rounded-xl border-0"
+                          title="Pratinjau Spotify"
+                        />
+                      ) : (
+                        <audio controls src={musicUrl} className="w-full h-9" />
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-4 border-t border-stone-100">
@@ -1256,133 +1289,158 @@ export default function InvitationEditorForm({
             </div>
 
             {/* Inner screen content adapting to chosen template */}
-            <div
-              data-lenis-prevent
-              className={`flex-1 rounded-[28px] overflow-y-auto relative p-4 space-y-6 text-center select-none transition-colors duration-500 ${templateId === 'tpl-3'
-                  ? 'bg-[#140D07] text-[#F5EDE0]'
+            {(() => {
+              const activeTpl = templates.find((t) => t.id === templateId);
+              const previewLayout =
+                activeTpl?.theme_config?.layout ||
+                (templateId === 'tpl-3'
+                  ? 'royal'
                   : templateId === 'tpl-2'
-                    ? 'bg-[#F7F5F0] text-[#1B291E]'
+                    ? 'botanical'
                     : templateId === 'tpl-4'
-                      ? 'bg-[#080C16] text-[#F8FAFC]'
-                      : 'bg-[#FAF7F2] text-[#181B19]'
-                }`}
-            >
-              <div className="pt-6 space-y-2">
-                <span
-                  className={`text-[10px] tracking-widest uppercase font-semibold block ${templateId === 'tpl-3'
-                      ? 'text-[#D4AF37] font-cinzel'
-                      : templateId === 'tpl-2'
-                        ? 'text-[#3E5C46]'
-                        : templateId === 'tpl-4'
-                          ? 'text-[#E6C687]'
-                          : 'text-[#947141] font-mono'
-                    }`}
-                >
-                  The Wedding of
-                </span>
-                <h3
-                  className={`text-2xl font-bold leading-tight ${templateId === 'tpl-3'
-                      ? 'font-cinzel text-[#F5EDE0]'
-                      : templateId === 'tpl-2'
-                        ? 'font-cormorant text-[#1B291E]'
-                        : templateId === 'tpl-4'
-                          ? 'font-playfair text-white'
-                          : 'font-bodoni text-[#181B19]'
-                    }`}
-                >
-                  {groomNickname || 'Arya'} &amp; {brideNickname || 'Dinda'}
-                </h3>
-                <p
-                  className={`text-[10px] ${templateId === 'tpl-3'
-                      ? 'text-[#D4AF37]/80'
-                      : templateId === 'tpl-4'
-                        ? 'text-slate-400'
-                        : 'text-stone-500'
-                    }`}
-                >
-                  {eventDate ? new Date(eventDate).toLocaleDateString('id-ID', { dateStyle: 'long' }) : 'Tanggal Acara'}
-                </p>
-              </div>
+                      ? 'celestial'
+                      : 'editorial');
 
-              {/* Photos */}
-              <div className="grid grid-cols-2 gap-2 max-w-[240px] mx-auto">
+              return (
                 <div
-                  className={`aspect-[3/4] rounded-xl overflow-hidden ${templateId === 'tpl-3'
-                      ? 'border border-[#D4AF37] bg-[#24170E]'
-                      : templateId === 'tpl-2'
-                        ? 'rounded-t-full border-2 border-[#CCDCD0]'
-                        : templateId === 'tpl-4'
-                          ? 'border border-sky-400/40'
-                          : 'border border-[#E2DDD3]'
-                    }`}
+                  data-lenis-prevent
+                  className={`flex-1 rounded-[28px] overflow-y-auto relative p-4 space-y-6 text-center select-none transition-colors duration-500 ${
+                    previewLayout === 'royal'
+                      ? 'bg-[#140D07] text-[#F5EDE0]'
+                      : previewLayout === 'botanical'
+                        ? 'bg-[#F7F5F0] text-[#1B291E]'
+                        : previewLayout === 'celestial'
+                          ? 'bg-[#080C16] text-[#F8FAFC]'
+                          : 'bg-[#FAF7F2] text-[#181B19]'
+                  }`}
                 >
-                  <img
-                    src={groomPhoto}
-                    alt="Groom"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div
-                  className={`aspect-[3/4] rounded-xl overflow-hidden ${templateId === 'tpl-3'
-                      ? 'border border-[#D4AF37] bg-[#24170E]'
-                      : templateId === 'tpl-2'
-                        ? 'rounded-t-full border-2 border-[#CCDCD0]'
-                        : templateId === 'tpl-4'
-                          ? 'border border-sky-400/40'
-                          : 'border border-[#E2DDD3]'
-                    }`}
-                >
-                  <img
-                    src={bridePhoto}
-                    alt="Bride"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
+                  <div className="pt-6 space-y-2">
+                    <span
+                      className={`text-[10px] tracking-widest uppercase font-semibold block ${
+                        previewLayout === 'royal'
+                          ? 'text-[#D4AF37] font-cinzel'
+                          : previewLayout === 'botanical'
+                            ? 'text-[#3E5C46]'
+                            : previewLayout === 'celestial'
+                              ? 'text-[#E6C687]'
+                              : 'text-[#947141] font-mono'
+                      }`}
+                    >
+                      The Wedding of
+                    </span>
+                    <h3
+                      className={`text-2xl font-bold leading-tight ${
+                        previewLayout === 'royal'
+                          ? 'font-cinzel text-[#F5EDE0]'
+                          : previewLayout === 'botanical'
+                            ? 'font-cormorant text-[#1B291E]'
+                            : previewLayout === 'celestial'
+                              ? 'font-playfair text-white'
+                              : 'font-bodoni text-[#181B19]'
+                      }`}
+                    >
+                      {groomNickname || 'Arya'} &amp; {brideNickname || 'Dinda'}
+                    </h3>
+                    <p
+                      className={`text-[10px] ${
+                        previewLayout === 'royal'
+                          ? 'text-[#D4AF37]/80'
+                          : previewLayout === 'celestial'
+                            ? 'text-slate-400'
+                            : 'text-stone-500'
+                      }`}
+                    >
+                      {eventDate
+                        ? new Date(eventDate).toLocaleDateString('id-ID', { dateStyle: 'long' })
+                        : 'Tanggal Acara'}
+                    </p>
+                  </div>
 
-              {/* Event preview snippet */}
-              {events.length > 0 && (
-                <div
-                  className={`p-3 rounded-xl text-left text-xs space-y-1 ${templateId === 'tpl-3'
-                      ? 'bg-[#1C120A] border border-[#D4AF37]/50 text-[#F5EDE0]'
-                      : templateId === 'tpl-2'
-                        ? 'bg-white border border-[#D5E1D8] text-[#1B291E]'
-                        : templateId === 'tpl-4'
-                          ? 'bg-white/[0.04] border border-sky-400/30 text-white'
-                          : 'bg-white border border-[#E2DDD3] text-stone-900'
-                    }`}
-                >
-                  <p className="font-bold">{events[0].title}</p>
-                  <p className="text-[11px] opacity-80">{events[0].venueName}</p>
-                  <p className="text-[10px] opacity-60">
-                    Pukul {events[0].startTime} {events[0].timezone}
+                  {/* Photos */}
+                  <div className="grid grid-cols-2 gap-2 max-w-[240px] mx-auto">
+                    <div
+                      className={`aspect-[3/4] rounded-xl overflow-hidden ${
+                        previewLayout === 'royal'
+                          ? 'border border-[#D4AF37] bg-[#24170E]'
+                          : previewLayout === 'botanical'
+                            ? 'rounded-t-full border-2 border-[#CCDCD0]'
+                            : previewLayout === 'celestial'
+                              ? 'border border-sky-400/40'
+                              : 'border border-[#E2DDD3]'
+                      }`}
+                    >
+                      <img
+                        src={groomPhoto}
+                        alt="Groom"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div
+                      className={`aspect-[3/4] rounded-xl overflow-hidden ${
+                        previewLayout === 'royal'
+                          ? 'border border-[#D4AF37] bg-[#24170E]'
+                          : previewLayout === 'botanical'
+                            ? 'rounded-t-full border-2 border-[#CCDCD0]'
+                            : previewLayout === 'celestial'
+                              ? 'border border-sky-400/40'
+                              : 'border border-[#E2DDD3]'
+                      }`}
+                    >
+                      <img
+                        src={bridePhoto}
+                        alt="Bride"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Event preview snippet */}
+                  {events.length > 0 && (
+                    <div
+                      className={`p-3 rounded-xl text-left text-xs space-y-1 ${
+                        previewLayout === 'royal'
+                          ? 'bg-[#1C120A] border border-[#D4AF37]/50 text-[#F5EDE0]'
+                          : previewLayout === 'botanical'
+                            ? 'bg-white border border-[#D5E1D8] text-[#1B291E]'
+                            : previewLayout === 'celestial'
+                              ? 'bg-white/[0.04] border border-sky-400/30 text-white'
+                              : 'bg-white border border-[#E2DDD3] text-stone-900'
+                      }`}
+                    >
+                      <p className="font-bold">{events[0].title}</p>
+                      <p className="text-[11px] opacity-80">{events[0].venueName}</p>
+                      <p className="text-[10px] opacity-60">
+                        Pukul {events[0].startTime} {events[0].timezone}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Bank snippet */}
+                  {bankAccounts.length > 0 && (
+                    <div
+                      className={`p-3 rounded-xl text-left text-xs ${
+                        previewLayout === 'royal'
+                          ? 'bg-[#24170E] border border-[#D4AF37]/40 text-[#D4AF37]'
+                          : previewLayout === 'botanical'
+                            ? 'bg-[#E8EFE9] border border-[#CCDCD0] text-[#2C4233]'
+                            : previewLayout === 'celestial'
+                              ? 'bg-slate-900 border border-sky-400/30 text-[#E6C687]'
+                              : 'bg-[#F2EEE7] border border-[#E2DDD3] text-stone-900'
+                      }`}
+                    >
+                      <p className="text-[10px] uppercase font-bold">
+                        {bankAccounts[0].bankName}: {bankAccounts[0].accountNumber}
+                      </p>
+                      <p className="text-[10px] opacity-80">a.n. {bankAccounts[0].accountHolder}</p>
+                    </div>
+                  )}
+
+                  <p className="text-[10px] opacity-60 italic pt-2">
+                    *Simulasi real-time: {activeTpl?.name || previewLayout}
                   </p>
                 </div>
-              )}
-
-              {/* Bank snippet */}
-              {bankAccounts.length > 0 && (
-                <div
-                  className={`p-3 rounded-xl text-left text-xs ${templateId === 'tpl-3'
-                      ? 'bg-[#24170E] border border-[#D4AF37]/40 text-[#D4AF37]'
-                      : templateId === 'tpl-2'
-                        ? 'bg-[#E8EFE9] border border-[#CCDCD0] text-[#2C4233]'
-                        : templateId === 'tpl-4'
-                          ? 'bg-slate-900 border border-sky-400/30 text-[#E6C687]'
-                          : 'bg-[#F2EEE7] border border-[#E2DDD3] text-stone-900'
-                    }`}
-                >
-                  <p className="text-[10px] uppercase font-bold">
-                    {bankAccounts[0].bankName}: {bankAccounts[0].accountNumber}
-                  </p>
-                  <p className="text-[10px] opacity-80">a.n. {bankAccounts[0].accountHolder}</p>
-                </div>
-              )}
-
-              <p className="text-[10px] opacity-60 italic pt-2">
-                *Simulasi real-time sesuai template ({templateId})
-              </p>
-            </div>
+              );
+            })()}
           </div>
         </div>
       </div>

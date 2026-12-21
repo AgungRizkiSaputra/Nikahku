@@ -12,7 +12,7 @@ function getSpotifyEmbedUrl(url?: string): string | null {
   if (!url) return null;
   const match = url.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/);
   if (!match) return null;
-  return `https://open.spotify.com/embed/${match[1]}/${match[2]}?utm_source=generator&theme=0`;
+  return `https://open.spotify.com/embed/${match[1]}/${match[2]}?utm_source=generator&autoplay=1`;
 }
 
 export default function AudioPlayer({ musicUrl, autoPlay = false }: AudioPlayerProps) {
@@ -27,16 +27,30 @@ export default function AudioPlayer({ musicUrl, autoPlay = false }: AudioPlayerP
   const audioSrc = musicUrl || defaultAudio;
 
   useEffect(() => {
-    if (spotifyEmbed) return;
-    if (autoPlay && audioRef.current) {
-      audioRef.current
-        .play()
+    if (spotifyEmbed || !audioRef.current) return;
+    const el = audioRef.current;
+    el.load();
+    if (!autoPlay) return;
+
+    const tryPlay = () => {
+      el.play()
         .then(() => setIsPlaying(true))
         .catch(() => {
           setIsPlaying(false);
         });
-    }
-  }, [autoPlay, spotifyEmbed]);
+    };
+
+    tryPlay();
+
+    const onFirstInteraction = () => {
+      if (el.paused) {
+        tryPlay();
+      }
+      window.removeEventListener('pointerdown', onFirstInteraction);
+    };
+    window.addEventListener('pointerdown', onFirstInteraction, { once: true });
+    return () => window.removeEventListener('pointerdown', onFirstInteraction);
+  }, [autoPlay, spotifyEmbed, audioSrc]);
 
   const togglePlay = () => {
     if (!audioRef.current) return;
