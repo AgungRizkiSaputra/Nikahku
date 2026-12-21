@@ -703,14 +703,52 @@ export const storageAdapter = {
     return { removedCount, remaining };
   },
 
+  async deleteAllPayments(): Promise<boolean> {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('payments').delete().neq('id', '');
+      if (error) return false;
+    }
+    setLocal(STORAGE_KEYS.PAYMENTS, []);
+    return true;
+  },
+
   // ================= DELETE USER =================
   async deleteUser(userId: string): Promise<boolean> {
     const users = await this.getUsers();
     const filtered = users.filter((u) => u.id !== userId);
     if (filtered.length === users.length) return false;
+
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('profiles').delete().eq('id', userId);
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (session?.access_token) {
+        const res = await fetch('/api/admin/users/delete', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ userId }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          fallbackToClient?: boolean;
+        };
+        if (!json.fallbackToClient && !res.ok) {
+          return false;
+        }
+        if (json.fallbackToClient) {
+          const { error } = await supabase.from('profiles').delete().eq('id', userId);
+          if (error) return false;
+        }
+      } else {
+        const { error } = await supabase.from('profiles').delete().eq('id', userId);
+        if (error) return false;
+      }
     }
+
     memoryUsers = filtered;
     setLocal(STORAGE_KEYS.USERS, filtered);
     return true;

@@ -423,6 +423,8 @@ export default function AdminDashboardPage() {
         ]);
         setStats(newStats);
         setSecurityLogs((prev) => [log, ...prev]);
+      } else {
+        alert('Gagal menghapus akun pengguna dari database. Pastikan Anda login sebagai Admin.');
       }
     }
   };
@@ -465,6 +467,35 @@ export default function AdminDashboardPage() {
       ]);
       setStats(newStats);
       setSecurityLogs((prev) => [log, ...prev]);
+    }
+  };
+
+  const handleDeleteAllPayments = async () => {
+    if (paymentsList.length === 0) return;
+    if (
+      !confirm(
+        `Hapus SEMUA (${paymentsList.length}) riwayat pembayaran secara permanen? Tindakan ini tidak dapat dibatalkan.`
+      )
+    ) {
+      return;
+    }
+    const count = paymentsList.length;
+    const success = await storageAdapter.deleteAllPayments();
+    if (success) {
+      setPaymentsList([]);
+      setPayPage(1);
+      const [newStats, log] = await Promise.all([
+        storageAdapter.getPlatformStats(),
+        storageAdapter.addSecurityLog({
+          event: 'PAYMENTS_CLEARED_ALL',
+          actor_email: user?.email || 'admin',
+          severity: 'warning',
+          details: `Seluruh (${count}) riwayat pembayaran dihapus sekaligus oleh admin`,
+        }),
+      ]);
+      setStats(newStats);
+      setSecurityLogs((prev) => [log, ...prev]);
+      setPurgeNotice(`Seluruh (${count}) riwayat pembayaran berhasil dihapus.`);
     }
   };
 
@@ -1291,6 +1322,16 @@ export default function AdminDashboardPage() {
                         className="px-3 py-1.5 bg-[#1A1714] hover:bg-[#3A322B] text-[#FAF7F2] text-[10px] uppercase tracking-[0.12em] font-semibold cursor-pointer transition-colors"
                       >
                         Bersihkan Sekarang
+                      </button>
+                    )}
+                    {paymentsList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteAllPayments}
+                        className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-[10px] uppercase tracking-[0.12em] font-semibold cursor-pointer transition-colors inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus Semua</span>
                       </button>
                     )}
                   </div>
