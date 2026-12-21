@@ -304,20 +304,36 @@ export default function InvitationEditorForm({
     setUploadingMusic(true);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
       const res = await fetch('/api/upload/audio', {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileSize: file.size,
+          contentType: file.type || 'audio/mpeg',
+        }),
       });
-      const json = (await res.json()) as { url?: string; error?: string };
+      const json = (await res.json()) as {
+        signedUrl?: string;
+        publicUrl?: string;
+        error?: string;
+      };
 
-      if (res.ok && json.url) {
-        setMusicFileName(file.name);
-        setMusicUrl(json.url);
-        setUploadingMusic(false);
-        return;
+      if (res.ok && json.signedUrl && json.publicUrl) {
+        const uploadRes = await fetch(json.signedUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': file.type || 'audio/mpeg',
+          },
+          body: file,
+        });
+
+        if (uploadRes.ok) {
+          setMusicFileName(file.name);
+          setMusicUrl(json.publicUrl);
+          setUploadingMusic(false);
+          return;
+        }
       }
 
       // Fallback to local data URL only for small files (<= 4MB) when cloud storage is unavailable

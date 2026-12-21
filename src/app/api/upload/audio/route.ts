@@ -4,6 +4,12 @@ import { createClient } from '@supabase/supabase-js';
 const BUCKET_NAME = 'wedding-media';
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25MB
 
+interface SignedUploadRequest {
+  fileName?: string;
+  fileSize?: number;
+  contentType?: string;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -16,22 +22,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const formData = await req.formData();
-    const file = formData.get('file');
+    const body = (await req.json()) as SignedUploadRequest;
+    const fileName = body.fileName || 'music.mp3';
+    const fileSize = Number(body.fileSize || 0);
+    const contentType = body.contentType || 'audio/mpeg';
 
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'File audio tidak ditemukan.' }, { status: 400 });
-    }
-
-    if (file.size > MAX_AUDIO_BYTES) {
+    if (fileSize <= 0 || fileSize > MAX_AUDIO_BYTES) {
       return NextResponse.json(
-        { error: 'Ukuran file musik maksimal 25MB.' },
+        { error: 'Ukuran file musik harus antara 1 byte hingga 25MB.' },
         { status: 400 }
       );
     }
 
-    const isAudioMime = file.type.startsWith('audio/');
-    const isAudioExt = /\.(mp3|m4a|wav|ogg|aac|webm)$/i.test(file.name);
+    const isAudioMime = contentType.startsWith('audio/');
+    const isAudioExt = /\.(mp3|m4a|wav|ogg|aac|webm)$/i.test(fileName);
     if (!isAudioMime && !isAudioExt) {
       return NextResponse.json(
         { error: 'Format file harus berupa audio (MP3, M4A, WAV, OGG, AAC).' },
@@ -58,23 +62,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const safeExt = (file.name.split('.').pop() || 'mp3')
+    const safeExt = (fileName.split('.').pop() || 'mp3')
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '');
     const filePath = `music/audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
 
-    const arrayBuffer = await file.arrayBuffer();
-    const { error: uploadError } = await supabaseAdmin.storage
+    const { data: signedData, error: signedError } = await supabaseAdmin.storage
       .from(BUCKET_NAME)
-      .upload(filePath, Buffer.from(arrayBuffer), {
-        contentType: file.type || 'audio/mpeg',
-        cacheControl: '31536000',
-        upsert: false,
-      });
+      .createSignedUploadUrl(filePath);
 
-    if (uploadError) {
+    if (signedError || !signedData) {
       return NextResponse.json(
-        { error: `Gagal mengunggah audio: ${uploadError.message}` },
+        { error: `Gagal membuat izin upload audio: ${signedError?.message || 'unknown'}` },
         { status: 500 }
       );
     }
@@ -84,11 +83,16 @@ export async function POST(req: NextRequest) {
       .getPublicUrl(filePath);
 
     return NextResponse.json({
-      url: publicData.publicUrl,
-      size: file.size,
+      signedUrl: signedData.signedUrl,
+      token: signedData.token,
+      path: filePath,
+      publicUrl: publicData.publicUrl,
     });
   } catch (err) {
-    console.error('Audio upload API error:', err);
-    return NextResponse.json({ error: 'Terjadi kesalahan saat mengunggah audio.' }, { status: 500 });
+    console.error('Audio signed upload API error:', err);
+    return NextResponse.json(
+      { error: 'Terjadi kesalahan saat menyiapkan upload audio.' },
+      { status: 500 }
+    );
   }
 }
