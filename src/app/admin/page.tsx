@@ -42,9 +42,37 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+
+function playAdminAlertChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    [659.25, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.36);
+    });
+  } catch {
+    // Ignore autoplay audio restrictions
+  }
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +136,9 @@ export default function AdminDashboardPage() {
   const [paymentRetentionDays, setPaymentRetentionDays] = useState<0 | 7 | 30 | 90>(0);
   const [purgeNotice, setPurgeNotice] = useState<string | null>(null);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [livePaymentAlert, setLivePaymentAlert] = useState<Payment | null>(null);
+  const [browserNotifEnabled, setBrowserNotifEnabled] = useState(false);
+  const knownPaymentIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     async function loadAdminData() {
@@ -152,6 +183,10 @@ export default function AdminDashboardPage() {
         setUsersList(users);
         setInvitationsList(invs);
         setPaymentsList(finalPayments);
+        knownPaymentIdsRef.current = new Set(finalPayments.map((p) => p.id));
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          setBrowserNotifEnabled(Notification.permission === 'granted');
+        }
         setSecurityLogs(finalLogs);
         setSiteName(savedSettings.siteName);
         setSupportEmail(savedSettings.supportEmail);
@@ -187,6 +222,66 @@ export default function AdminDashboardPage() {
 
     return () => mm.revert();
   }, [loading, activeTab]);
+
+  // Poll new incoming payments every 15s for real-time sound & browser push notification
+  useEffect(() => {
+    if (role !== 'admin' || loading) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const latest = await storageAdapter.getPayments();
+        const prevIds = knownPaymentIdsRef.current;
+        if (!prevIds) {
+          knownPaymentIdsRef.current = new Set(latest.map((p) => p.id));
+          return;
+        }
+        const newlyArrived = latest.filter((p) => !prevIds.has(p.id));
+        if (newlyArrived.length > 0) {
+          newlyArrived.forEach((p) => prevIds.add(p.id));
+          setPaymentsList(latest);
+          const refreshedStats = await storageAdapter.getPlatformStats();
+          setStats(refreshedStats);
+
+          const newest = newlyArrived[0];
+          setLivePaymentAlert(newest);
+          playAdminAlertChime();
+
+          if (
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            new Notification('MAVENA — Transaksi Baru Masuk!', {
+              body: `${newest.sender_name || newest.user_id} • Rp ${newest.amount.toLocaleString('id-ID')} (${newest.status})`,
+            });
+          }
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [role, loading]);
+
+  const handleEnableBrowserNotif = async () => {
+    playAdminAlertChime();
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission === 'granted') {
+      setBrowserNotifEnabled(true);
+      new Notification('MAVENA — Notifikasi Admin Aktif', {
+        body: 'Anda akan langsung mendengar bunyi & notifikasi saat ada transaksi baru.',
+      });
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setBrowserNotifEnabled(perm === 'granted');
+    if (perm === 'granted') {
+      new Notification('MAVENA — Notifikasi Admin Aktif', {
+        body: 'Anda akan langsung mendengar bunyi & notifikasi saat ada transaksi baru.',
+      });
+    }
+  };
 
   const handleToggleTemplateActive = async (tpl: Template) => {
     const updated = await storageAdapter.updateTemplate(tpl.id, {
@@ -692,16 +787,74 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          <button
-            onClick={() => setNewTemplateModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#8C6239] hover:bg-[#724E2C] text-white text-[11px] uppercase tracking-[0.14em] font-semibold transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tambah Template</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleEnableBrowserNotif}
+              title="Aktifkan & tes notifikasi suara + browser"
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 border text-[11px] uppercase tracking-[0.12em] font-semibold transition-colors cursor-pointer ${
+                browserNotifEnabled
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : 'bg-white border-[#DFD5C7] text-[#1A1714] hover:border-[#8C6239]'
+              }`}
+            >
+              {browserNotifEnabled ? (
+                <BellRing className="w-3.5 h-3.5 text-emerald-700" />
+              ) : (
+                <Bell className="w-3.5 h-3.5 text-[#8C6239]" />
+              )}
+              <span className="hidden md:inline">
+                {browserNotifEnabled ? 'Notif Aktif' : 'Aktifkan Notif'}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setNewTemplateModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#8C6239] hover:bg-[#724E2C] text-white text-[11px] uppercase tracking-[0.14em] font-semibold transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Tambah Template</span>
+            </button>
+          </div>
         </header>
 
         <div className="p-5 sm:p-8 max-w-7xl w-full mx-auto space-y-8 flex-1">
+          {livePaymentAlert && (
+            <div className="p-4 bg-[#1A1714] text-[#FAF7F2] border border-[#C49E65] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+              <div className="flex items-center gap-3 text-xs">
+                <BellRing className="w-5 h-5 text-[#C49E65] shrink-0" />
+                <div>
+                  <span className="font-bold uppercase tracking-[0.14em] text-[#C49E65] block text-[10px]">
+                    Transaksi Baru Masuk
+                  </span>
+                  <span>
+                    {livePaymentAlert.sender_name || livePaymentAlert.user_id} •{' '}
+                    <strong>Rp {livePaymentAlert.amount.toLocaleString('id-ID')}</strong> ({livePaymentAlert.provider.toUpperCase()})
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('payments');
+                    setLivePaymentAlert(null);
+                  }}
+                  className="px-3 py-1.5 bg-[#8C6239] hover:bg-[#724E2C] text-white text-[10px] uppercase tracking-[0.14em] font-semibold cursor-pointer"
+                >
+                  Lihat Pembayaran
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLivePaymentAlert(null)}
+                  className="p-1.5 text-[#B8AFA3] hover:text-white cursor-pointer"
+                  aria-label="Tutup notifikasi"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           {loading && (
             <div className="p-4 bg-white border border-[#DFD5C7] text-xs text-[#6B5F52] flex items-center gap-2">
               <div className="w-4 h-4 border-2 border-[#8C6239] border-t-transparent rounded-full animate-spin" />

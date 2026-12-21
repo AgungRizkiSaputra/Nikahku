@@ -50,10 +50,44 @@ export async function GET(req: NextRequest) {
 
       if (supabaseUrl && supabaseKey) {
         const sb = createClient(supabaseUrl, supabaseKey);
+        const { data: existing } = await sb
+          .from('payments')
+          .select('status, amount, sender_name')
+          .eq('gateway_order_id', orderId)
+          .maybeSingle();
+
         await sb
           .from('payments')
           .update({ status: mappedStatus, updated_at: new Date().toISOString() })
           .eq('gateway_order_id', orderId);
+
+        const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+        const chatId = process.env.TELEGRAM_ADMIN_CHAT_ID?.trim();
+        if (
+          botToken &&
+          chatId &&
+          mappedStatus === 'settled' &&
+          existing &&
+          existing.status !== 'settled'
+        ) {
+          const amountFmt = Number(existing.amount || 0).toLocaleString('id-ID');
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: [
+                `<b>MAVENA — Pembayaran Midtrans LUNAS</b>`,
+                ``,
+                `<b>Order ID:</b> <code>${orderId}</code>`,
+                `<b>Pengirim:</b> ${existing.sender_name || '-'}`,
+                `<b>Nominal:</b> Rp ${amountFmt}`,
+              ].join('\n'),
+              parse_mode: 'HTML',
+              disable_notification: false,
+            }),
+          }).catch(() => {});
+        }
       }
     }
 

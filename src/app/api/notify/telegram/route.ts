@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
         formData.append('chat_id', chatId);
         formData.append('caption', caption);
         formData.append('parse_mode', 'HTML');
+        formData.append('disable_notification', 'false');
         formData.append('photo', new Blob([buffer], { type: mimeType }), `bukti-tf.${ext}`);
 
         const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
@@ -83,6 +84,7 @@ export async function POST(req: NextRequest) {
         chat_id: chatId,
         text: caption,
         parse_mode: 'HTML',
+        disable_notification: false,
       }),
     });
 
