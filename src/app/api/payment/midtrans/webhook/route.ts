@@ -12,9 +12,24 @@ interface MidtransWebhookBody {
   payment_type?: string;
 }
 
+export async function GET() {
+  return NextResponse.json({ ok: true, service: 'MAVENA Midtrans Webhook' });
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as MidtransWebhookBody;
+    const body = (await req.json().catch(() => ({}))) as MidtransWebhookBody;
+
+    // Allow Midtrans Dashboard "Test notification URL" health check pings cleanly (without mutating DB)
+    if (
+      !body ||
+      !body.order_id ||
+      body.order_id === 'sample-order-id' ||
+      body.order_id.startsWith('payment_notif_test')
+    ) {
+      return NextResponse.json({ ok: true, test: true });
+    }
+
     const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
 
     if (!serverKey) {
