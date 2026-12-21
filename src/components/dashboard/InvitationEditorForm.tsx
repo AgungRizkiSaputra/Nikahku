@@ -94,6 +94,7 @@ export default function InvitationEditorForm({
     'https://cdn.pixabay.com/download/audio/2022/05/16/audio_c89b2db975.mp3'
   );
   const [musicFileName, setMusicFileName] = useState('');
+  const [uploadingMusic, setUploadingMusic] = useState(false);
 
   // Events List
   const [events, setEvents] = useState<EventDetail[]>(
@@ -277,7 +278,7 @@ export default function InvitationEditorForm({
     reader.readAsDataURL(file);
   };
 
-  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -290,22 +291,53 @@ export default function InvitationEditorForm({
       'audio/x-m4a',
       'audio/aac',
     ];
-    if (!allowed.includes(file.type) && !/\.(mp3|m4a|wav|ogg)$/i.test(file.name)) {
-      setErrorMsg('Format musik harus MP3, M4A, WAV, atau OGG.');
+    if (!allowed.includes(file.type) && !/\.(mp3|m4a|wav|ogg|aac)$/i.test(file.name)) {
+      setErrorMsg('Format musik harus MP3, M4A, WAV, OGG, atau AAC.');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setErrorMsg('Ukuran file musik maksimal 4MB agar undangan tetap ringan dibuka tamu.');
+    if (file.size > 25 * 1024 * 1024) {
+      setErrorMsg('Ukuran file musik maksimal 25MB.');
       return;
     }
-    setErrorMsg('');
-    setMusicFileName(file.name);
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setMusicUrl(String(reader.result || ''));
-    };
-    reader.readAsDataURL(file);
+    setErrorMsg('');
+    setUploadingMusic(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch('/api/upload/audio', {
+        method: 'POST',
+        body: formData,
+      });
+      const json = (await res.json()) as { url?: string; error?: string };
+
+      if (res.ok && json.url) {
+        setMusicFileName(file.name);
+        setMusicUrl(json.url);
+        setUploadingMusic(false);
+        return;
+      }
+
+      // Fallback to local data URL only for small files (<= 4MB) when cloud storage is unavailable
+      if (file.size <= 4 * 1024 * 1024) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          setMusicFileName(file.name);
+          setMusicUrl(String(reader.result || ''));
+          setUploadingMusic(false);
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      setErrorMsg(json.error || 'Gagal mengunggah file audio ke cloud storage.');
+    } catch {
+      setErrorMsg('Gagal mengunggah musik. Silakan coba lagi.');
+    } finally {
+      setUploadingMusic(false);
+    }
   };
 
   const handleSave = async (publishImmediate = false) => {
@@ -1109,86 +1141,56 @@ export default function InvitationEditorForm({
             {activeTab === 'gift' && (
               <div className="space-y-6 animate-fadeIn">
                 <div className="space-y-3">
-                  <h3 className="text-sm font-serif font-bold text-stone-900">
-                    Musik Latar Romantis
-                  </h3>
+                  <div>
+                    <h3 className="text-sm font-serif font-bold text-stone-900">
+                      Musik Latar Romantis
+                    </h3>
+                    <p className="text-[11px] text-stone-500">
+                      Unggah file lagu dari dokumen atau HP Anda (MP3 / M4A / WAV / OGG hingga 25MB). Lagu disimpan di cloud storage agar undangan tetap ringan dan langsung berputar saat dibuka tamu.
+                    </p>
+                  </div>
 
-                  <label className="flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:border-amber-700 cursor-pointer transition text-xs font-medium text-stone-700">
-                    <Upload className="w-4 h-4 text-amber-800" />
-                    <span>
-                      {musicFileName
-                        ? `File terpilih: ${musicFileName}`
-                        : musicUrl.startsWith('data:audio/')
-                        ? 'File Audio Lokal Terpasang (Klik untuk Ganti)'
-                        : 'Upload File Musik dari Dokumen (MP3 / M4A / WAV, Maks 4MB)'}
+                  <label className="flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:border-amber-700 cursor-pointer transition text-center">
+                    <Upload className="w-5 h-5 text-amber-800" />
+                    <span className="text-xs font-semibold text-stone-800">
+                      {uploadingMusic
+                        ? 'Mengunggah musik ke server...'
+                        : musicFileName
+                        ? `Terpasang: ${musicFileName}`
+                        : musicUrl
+                        ? 'Musik Terpasang (Klik untuk Ganti File Lagu)'
+                        : 'Pilih File Musik dari Dokumen (Maks 25MB)'}
+                    </span>
+                    <span className="text-[11px] text-stone-500">
+                      Streaming bertahap — tidak memberatkan loading halaman undangan
                     </span>
                     <input
                       type="file"
-                      accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/x-m4a"
+                      accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/x-m4a,audio/aac"
+                      disabled={uploadingMusic}
                       onChange={handleAudioUpload}
                       className="hidden"
                     />
                   </label>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                      Atau Tempel Link Spotify / URL MP3 Langsung
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="https://open.spotify.com/track/... atau link .mp3"
-                        value={musicUrl.startsWith('data:audio/') ? '' : musicUrl}
-                        onChange={(e) => {
-                          setMusicFileName('');
-                          setMusicUrl(e.target.value);
-                        }}
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-300 text-xs"
-                      />
-                      {musicUrl && (
+                  {musicUrl && (
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase tracking-[0.14em] font-semibold text-stone-600">
+                          Pratinjau Pemutar Musik
+                        </span>
                         <button
                           type="button"
                           onClick={() => {
                             setMusicUrl('');
                             setMusicFileName('');
                           }}
-                          className="px-3 py-2 rounded-xl border border-stone-300 text-xs text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
                         >
-                          Hapus
+                          Hapus Musik
                         </button>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-stone-500 mt-1">
-                      Mendukung file audio dari dokumen (.mp3, .m4a, .wav, .ogg) atau link lagu Spotify (`open.spotify.com/track/...`).
-                    </p>
-                  </div>
-
-                  {musicUrl && (
-                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
-                      <span className="text-[10px] uppercase tracking-[0.14em] font-semibold text-stone-600 block">
-                        Pratinjau Pemutar Musik
-                      </span>
-                      {/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/.test(
-                        musicUrl
-                      ) ? (
-                        <iframe
-                          src={(() => {
-                            const m = musicUrl.match(
-                              /open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/
-                            );
-                            return m
-                              ? `https://open.spotify.com/embed/${m[1]}/${m[2]}?utm_source=generator`
-                              : '';
-                          })()}
-                          width="100%"
-                          height="80"
-                          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                          className="rounded-xl border-0"
-                          title="Pratinjau Spotify"
-                        />
-                      ) : (
-                        <audio controls src={musicUrl} className="w-full h-9" />
-                      )}
+                      </div>
+                      <audio controls src={musicUrl} preload="metadata" className="w-full h-9" />
                     </div>
                   )}
                 </div>
